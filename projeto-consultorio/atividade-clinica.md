@@ -5,7 +5,7 @@ pacientes e médicos e agendar consultas. Use dados e fotos fictícios nos teste
 
 Você pode se inspirar no exemplo da Aula 09. Assim como a matrícula liga um
 aluno a uma turma, a consulta liga um paciente a um médico.
-[Exemplo de alunos, turmas e matrículas](../unidade-1/09-relacionamentos-n-n/exemplos/)
+[Exemplo de alunos, turmas e matrículas](../apostilas/09-relacionamentos-n-n/exemplos/)
 
 ## Cadastros
 

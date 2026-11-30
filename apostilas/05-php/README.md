@@ -520,7 +520,7 @@ A chamada entre o servidor PHP e o JSONPlaceholder não aparece como uma chamada
 A partir da raiz do repositório:
 
 ```bash
-cd unidade-1/05-php/exemplos
+cd apostilas/05-php/exemplos
 php -S localhost:8000
 ```
 

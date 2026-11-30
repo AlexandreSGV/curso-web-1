@@ -50,7 +50,7 @@ O Node executa o back-end; o npm instala suas dependências. A primeira instala�
 No CMD, a partir da pasta principal do repositório, entre na pasta do projeto:
 
 ```bat
-cd unidade-1\07-crud-nestjs-api\exemplos
+cd apostilas\07-crud-nestjs-api\exemplos
 npm install
 ```
 

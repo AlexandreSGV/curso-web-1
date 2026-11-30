@@ -533,7 +533,7 @@ As instruções detalhadas estão no [README do exemplo](exemplos/03-catalogo-in
 
 Os exemplos não exigem npm nem framework. Os exemplos **04 a 07** funcionam sem servidor e sem internet: abra o `index.html` da respectiva pasta diretamente no navegador. Consulte o [índice dos sete exemplos](exemplos/README.md) para escolher pelo assunto.
 
-Para servir todos pelo mesmo endereço local, incluindo a API PHP do catálogo, tenha o PHP CLI instalado e abra o terminal na pasta `unidade-1/04-javascript-dom/exemplos`:
+Para servir todos pelo mesmo endereço local, incluindo a API PHP do catálogo, tenha o PHP CLI instalado e abra o terminal na pasta `apostilas/04-javascript-dom/exemplos`:
 
 ```bat
 php -S localhost:8000

@@ -5,7 +5,7 @@
 Na raiz do repositório, execute:
 
 ```bash
-cd unidade-1/05-php/exemplos
+cd apostilas/05-php/exemplos
 php -S localhost:8000
 ```
 

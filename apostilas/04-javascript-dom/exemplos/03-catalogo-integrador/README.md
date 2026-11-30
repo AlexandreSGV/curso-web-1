@@ -4,7 +4,7 @@ A solução reúne formulário de busca, validação, eventos `submit`, `input` 
 
 ## Executar
 
-Tenha o PHP CLI instalado. Na pasta `unidade-1/04-javascript-dom/exemplos`, execute:
+Tenha o PHP CLI instalado. Na pasta `apostilas/04-javascript-dom/exemplos`, execute:
 
 ```bat
 php -S localhost:8000

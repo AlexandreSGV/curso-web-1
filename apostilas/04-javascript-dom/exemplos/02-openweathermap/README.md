@@ -13,7 +13,7 @@ O repositório não fornece chave nem cria conta ou assinatura. A documentação
 
 ## Executar
 
-Na pasta `unidade-1/04-javascript-dom/exemplos`, com PHP CLI instalado:
+Na pasta `apostilas/04-javascript-dom/exemplos`, com PHP CLI instalado:
 
 ```bat
 php -S localhost:8000
