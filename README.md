@@ -14,6 +14,7 @@ Materiais da disciplina de Desenvolvimento Web 1.
 8. [PHP: sessões e autenticação](apostilas/08-sessoes-autenticacao/)
 9. [PHP: relacionamento N–N com alunos, turmas e matrículas](apostilas/09-relacionamentos-n-n/)
 10. [PHP: upload, armazenamento e recuperação de arquivos](apostilas/10-upload-arquivos/)
+11. [PHP: dependências com Composer e exportação em PDF](apostilas/11-composer/)
 
 ## Projeto acumulativo
 
