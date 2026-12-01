@@ -15,6 +15,7 @@ Materiais da disciplina de Desenvolvimento Web 1.
 9. [PHP: relacionamento N–N com alunos, turmas e matrículas](apostilas/09-relacionamentos-n-n/)
 10. [PHP: upload, armazenamento e recuperação de arquivos](apostilas/10-upload-arquivos/)
 11. [PHP: dependências com Composer e exportação em PDF](apostilas/11-composer/)
+12. [Tutorial passo a passo — Clínica médica com PHP e MySQL](apostilas/12-tutorial-clinica/)
 
 ## Projeto acumulativo
 
