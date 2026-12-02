@@ -70,6 +70,8 @@ Abra o MySQL no CMD, na pasta do projeto.
 mysql -u root -p
 ```
 
+Se o MySQL estiver em outra porta, informe-a com `-P`. Por exemplo, para a porta 3307 use `mysql -u root -p -h 127.0.0.1 -P 3307` e coloque a mesma porta em `php/conexao.php`. [Opções de conexão do MySQL](https://dev.mysql.com/doc/refman/8.4/en/connection-options.html)
+
 Informe a senha do MySQL e execute o SQL no prompt `mysql>`. `SHOW TABLES` deve listar as quatro tabelas.
 
 ```sql
@@ -84,7 +86,7 @@ No CMD, gere o hash da senha fictícia do secretário.
 php -r "echo password_hash('clinica123', PASSWORD_DEFAULT), PHP_EOL;"
 ```
 
-Copie a linha que o PHP imprimiu. Entre novamente no MySQL com `mysql -u root -p`, troque `COLE_O_HASH_AQUI` pelo hash copiado e execute.
+Copie a linha que o PHP imprimiu. Entre novamente no MySQL com o mesmo comando, troque `COLE_O_HASH_AQUI` pelo hash copiado e execute.
 
 ```sql
 USE clinica_web1_basica;
@@ -361,7 +363,15 @@ if (isset($_POST['id'])) {
     // O cadastro grava o hash da senha.
     $senha = password_hash($_POST['senha'], PASSWORD_DEFAULT);
     $comando = $pdo->prepare('INSERT INTO medicos (nome, crm, especialidade, login, senha) VALUES (?, ?, ?, ?, ?)');
-    $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['login'], $senha]);
+    try {
+        $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['login'], $senha]);
+    } catch (PDOException $erro) {
+        if (($erro->errorInfo[1] ?? null) === 1062) {
+            http_response_code(409);
+            exit('Esse usuário já está em uso. Volte ao formulário e escolha outro.');
+        }
+        throw $erro;
+    }
 }
 
 header('Location: /medico/');
@@ -505,6 +515,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// O PHP descarta o formulário inteiro se o envio passar do limite total.
+if (!$_POST) {
+    http_response_code(400);
+    exit('Nenhum dado recebido. Se enviou uma foto, escolha um JPG menor.');
+}
+
 $id = $_POST['id'] ?? null;
 // Na edição, busca o caminho da foto atual.
 $fotoAnterior = null;
@@ -522,6 +538,10 @@ $novaFoto = null;
 $foto = $_FILES['foto'] ?? null;
 // Valida o JPG e guarda o arquivo enviado.
 if ($foto && $foto['error'] !== UPLOAD_ERR_NO_FILE) {
+    if ($foto['error'] === UPLOAD_ERR_INI_SIZE) {
+        http_response_code(413);
+        exit('A foto ultrapassa o limite de envio do PHP. Escolha um JPG menor.');
+    }
     $imagem = $foto['error'] === UPLOAD_ERR_OK ? @getimagesize($foto['tmp_name']) : false;
     if (($imagem[2] ?? null) !== IMAGETYPE_JPEG) {
         http_response_code(400);
@@ -547,6 +567,10 @@ try {
 } catch (PDOException $erro) {
     if ($novaFoto !== null) {
         unlink('../' . $novaFoto);
+    }
+    if (($erro->errorInfo[1] ?? null) === 1062) {
+        http_response_code(409);
+        exit('Esse usuário já está em uso. Volte ao formulário e escolha outro.');
     }
     throw $erro;
 }
@@ -939,14 +963,14 @@ $pdf->stream('consulta-' . $id . '.pdf');
 
 ## 8. Testar no navegador
 
-Na raiz do projeto, inicie o PHP. Deixe o CMD aberto. Se a porta `8013` estiver em uso, escolha outra no comando e no endereço. [Abrir a clínica](http://localhost:8013/)
+Na raiz do projeto, inicie o PHP. A opção `display_startup_errors=0` deixa o sistema mostrar sua própria mensagem quando um envio ultrapassa o limite. Se a porta `8013` estiver em uso, escolha outra no comando e no endereço. [Abrir a clínica](http://localhost:8013/)
 
 ```bat
-php -S localhost:8013 -t php
+php -d display_startup_errors=0 -S localhost:8013 -t php
 ```
 
 1. Entre como **Secretário**, com usuário `secretario` e senha `clinica123`.
-2. Cadastre dois médicos e dois pacientes fictícios. Escolha um usuário e uma senha para cada um. Cadastre um paciente sem foto e, depois, envie um JPG na edição.
+2. Cadastre dois médicos e dois pacientes fictícios. Escolha uma senha para cada cadastro e use logins diferentes dentro de cada perfil. Cadastre um paciente sem foto e, depois, envie um JPG de até 2 MB na edição.
 3. Agende duas consultas para o mesmo par médico–paciente, em horários diferentes. Abra as duas e confira os IDs no título. Agende uma terceira consulta para o outro médico e o outro paciente.
 4. Clique em **Sair** e entre como o médico das duas primeiras consultas. Abra uma delas, salve uma anotação fictícia e baixe o PDF. Confira os nomes, o horário e a anotação no arquivo.
 5. Entre como o paciente desse atendimento. Confira a anotação e baixe o PDF. Entre como o outro paciente e abra os mesmos endereços de detalhes e PDF. A resposta esperada é **Consulta não encontrada**.
