@@ -1,464 +1,222 @@
 # Tutorial passo a passo — Clínica médica com PHP e MySQL
 
-A secretária cadastra pacientes e médicos e agenda consultas. O médico abre seus próprios atendimentos e registra anotações. O paciente consulta seus agendamentos e lê as anotações. Os três perfis podem exportar em PDF as consultas que conseguem abrir.
+Você vai praticar o conteúdo das apostilas: [sessões e autenticação (08)](../08-sessoes-autenticacao/), [relacionamento N–N (09)](../09-relacionamentos-n-n/), [upload de arquivos (10)](../10-upload-arquivos/) e [Composer e Dompdf (11)](../11-composer/).
 
-Você vai usar PHP puro, PDO e MySQL para praticar [sessões e autenticação (08)](../08-sessoes-autenticacao/), [relacionamento N–N (09)](../09-relacionamentos-n-n/), [upload de arquivos (10)](../10-upload-arquivos/) e [Composer e Dompdf (11)](../11-composer/).
-
-## Etapas
-
-1. [Criar a pasta do projeto](#1-criar-a-pasta-do-projeto)
-2. [Criar e popular o banco](#2-criar-e-popular-o-banco)
-3. [Montar o login e o layout](#3-montar-o-login-e-o-layout)
-4. [Cadastrar médicos](#4-cadastrar-médicos)
-5. [Cadastrar pacientes com foto](#5-cadastrar-pacientes-com-foto)
-6. [Agendar e anotar consultas](#6-agendar-e-anotar-consultas)
-7. [Exportar consultas em PDF](#7-exportar-consultas-em-pdf)
-8. [Testar os três perfis](#8-testar-os-três-perfis)
+A secretária cadastra médicos e pacientes e gerencia os agendamentos. Cada médico vê as próprias consultas e registra anotações. Cada paciente lê os detalhes das próprias consultas. Os três perfis podem exportar em PDF as consultas que conseguem abrir.
 
 ## 1. Criar a pasta do projeto
 
-Use PHP 8 ou superior com as extensões `pdo_mysql`, `dom` e `mbstring`, MySQL em execução e Composer. [Ambiente do Web 1 no Windows](../../apoio/ambiente-web1-windows/) · [Instalação do Composer no Windows](../11-composer/#3-instalar-o-composer-no-windows)
-
-Abra o **CMD** no local onde guarda seus projetos e execute os comandos abaixo. Em seguida, abra a pasta `clinica-web1` no seu editor.
+Use PHP, MySQL e Composer no Windows. Abra o **CMD**, crie as pastas e abra `clinica-web1-minimalista` no editor. Crie cada arquivo no caminho indicado pelo subtítulo e salve em UTF-8. [Ambiente do Web 1 no Windows](../../apoio/ambiente-web1-windows/) · [Instalar o Composer](../11-composer/#3-instalar-o-composer-no-windows)
 
 ```bat
-mkdir clinica-web1
-cd clinica-web1
-mkdir banco\fotos
-mkdir config
+mkdir clinica-web1-minimalista
+cd clinica-web1-minimalista
 mkdir php\layout
-mkdir public\consultas
-mkdir public\medicos
-mkdir public\pacientes
+mkdir php\medico
+mkdir php\paciente\fotos
+mkdir php\consulta
 ```
 
-Cada subtítulo com um caminho indica um arquivo dentro de `clinica-web1`. Crie o arquivo no caminho indicado, copie o conteúdo do bloco e salve em UTF-8. Execute os comandos no CMD a partir de `clinica-web1`. Use nomes, fotos e anotações fictícios nos testes.
+## 2. Criar as tabelas e o primeiro acesso
 
-### `.gitignore`
+Cada tipo de conta tem sua própria tabela. A tabela `consultas` liga médicos e pacientes em um relacionamento **N–N**. Cada atendimento tem data, hora e anotações próprias. Um médico pode atender o mesmo paciente várias vezes. Por isso, a chave primária da consulta é `id`, gerado para cada atendimento.
 
-O Git usa este arquivo para ignorar as dependências instaladas, os dados da conexão local e as fotos recebidas. Salve com o nome `.gitignore`, incluindo o ponto inicial.
-
-```text
-/config/conexao.local.php
-/storage/
-/vendor/
-```
-
-## 2. Criar e popular o banco
-
-`usuarios` guarda o login, o hash da senha e o perfil. O ID gerado na conta é usado também no cadastro do médico ou do paciente. A secretária só precisa da conta.
-
-Um paciente pode consultar vários médicos, e cada médico pode atender vários pacientes. A tabela `consultas` faz essa ligação N–N. Cada linha representa um atendimento, com data, hora e anotações próprias. A chave primária é `consultas.id`, pois o mesmo par médico–paciente pode voltar a se encontrar em outras consultas.
-
-### `banco/estrutura.sql`
-
-Crie o banco e suas quatro tabelas.
+### `banco.sql`
 
 ```sql
-CREATE DATABASE IF NOT EXISTS clinica_web1
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE clinica_web1_basica;
+USE clinica_web1_basica;
 
-USE clinica_web1;
-
-CREATE TABLE IF NOT EXISTS usuarios (
-    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE secretarias (
+    id INT AUTO_INCREMENT PRIMARY KEY,
     login VARCHAR(50) NOT NULL UNIQUE,
-    senha_hash VARCHAR(255) NOT NULL,
-    perfil ENUM('secretaria', 'medico', 'paciente') NOT NULL
-) ENGINE=InnoDB;
+    senha VARCHAR(255) NOT NULL
+);
 
-CREATE TABLE IF NOT EXISTS pacientes (
-    id INT UNSIGNED PRIMARY KEY,
+CREATE TABLE medicos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    crm VARCHAR(20) NOT NULL,
+    especialidade VARCHAR(100) NOT NULL,
+    login VARCHAR(50) NOT NULL UNIQUE,
+    senha VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE pacientes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(100) NOT NULL,
     telefone VARCHAR(20) NOT NULL,
-    foto_caminho VARCHAR(255) NOT NULL,
-    FOREIGN KEY (id) REFERENCES usuarios(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+    foto_caminho VARCHAR(255),
+    login VARCHAR(50) NOT NULL UNIQUE,
+    senha VARCHAR(255) NOT NULL
+);
 
-CREATE TABLE IF NOT EXISTS medicos (
-    id INT UNSIGNED PRIMARY KEY,
-    nome VARCHAR(100) NOT NULL,
-    crm VARCHAR(20) NOT NULL UNIQUE,
-    especialidade VARCHAR(100) NOT NULL,
-    FOREIGN KEY (id) REFERENCES usuarios(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS consultas (
-    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    medico_id INT UNSIGNED NOT NULL,
-    paciente_id INT UNSIGNED NOT NULL,
+CREATE TABLE consultas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    medico_id INT NOT NULL,
+    paciente_id INT NOT NULL,
     data_hora DATETIME NOT NULL,
-    anotacoes TEXT NOT NULL,
+    anotacoes TEXT,
     FOREIGN KEY (medico_id) REFERENCES medicos(id),
     FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
-) ENGINE=InnoDB;
+);
 ```
 
-No CMD, abra o cliente do MySQL e informe a senha quando ela for solicitada. Se seu MySQL usa outro usuário ou porta, ajuste `-u` e `-P`.
+Abra o MySQL no CMD, na pasta do projeto.
 
 ```bat
-mysql -h 127.0.0.1 -P 3306 -u root -p --default-character-set=utf8mb4
+mysql -u root -p
 ```
 
-No prompt `mysql>`, execute o arquivo SQL. `SHOW TABLES` deve listar `consultas`, `medicos`, `pacientes` e `usuarios`.
+Informe a senha do MySQL e execute o SQL no prompt `mysql>`. `SHOW TABLES` deve listar as quatro tabelas.
 
 ```sql
-SOURCE banco/estrutura.sql;
+SOURCE banco.sql;
 SHOW TABLES;
 EXIT;
 ```
 
-### `config/conexao.php`
+No CMD, gere o hash da senha fictícia da secretária.
 
-Este arquivo abre a conexão PDO. O exemplo usa a porta `3306`, o usuário `root` e a senha `root`.
+```bat
+php -r "echo password_hash('clinica123', PASSWORD_DEFAULT), PHP_EOL;"
+```
+
+Copie a linha que o PHP imprimiu. Entre novamente no MySQL com `mysql -u root -p`, troque `COLE_O_HASH_AQUI` pelo hash copiado e execute.
+
+```sql
+USE clinica_web1_basica;
+INSERT INTO secretarias (login, senha) VALUES ('secretaria', 'COLE_O_HASH_AQUI');
+EXIT;
+```
+
+### `php/conexao.php`
+
+Troque `SUA_SENHA` pela senha do seu MySQL. Ajuste o usuário e a porta se a sua instalação usar outros valores.
 
 ```php
 <?php
+$dbname = 'clinica_web1_basica';
+$usuario = 'root';
+$senha = 'SUA_SENHA';
+$porta = 3306;
 
-$config = ['porta' => 3306, 'usuario' => 'root', 'senha' => 'root'];
-$arquivoLocal = __DIR__ . '/conexao.local.php';
-
-if (is_file($arquivoLocal)) {
-    $config = require $arquivoLocal;
-}
-
-$porta = $config['porta'];
 $pdo = new PDO(
-    "mysql:host=127.0.0.1;port=$porta;dbname=clinica_web1;charset=utf8mb4",
-    $config['usuario'],
-    $config['senha'],
-    [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]
+    "mysql:host=127.0.0.1;port=$porta;dbname=$dbname;charset=utf8mb4",
+    $usuario,
+    $senha
 );
 ```
 
-### `config/conexao.local.php`
-
-Crie este arquivo **se os dados do seu MySQL forem diferentes**. Troque os valores pelos mesmos dados que usou para entrar no cliente MySQL. Uma instalação sem senha usa `''` no campo `senha`.
-
-```php
-<?php
-
-return ['porta' => 3306, 'usuario' => 'seu_usuario', 'senha' => 'sua_senha'];
-```
-
-### `php/contas.php`
-
-`salvar_conta()` cria o login com `password_hash()` e devolve o ID da conta. Na edição, a senha em branco mantém o hash que já está no banco.
-
-```php
-<?php
-
-function login_valido(string $login): bool
-{
-    return preg_match('/\A[a-zA-Z0-9._-]{1,50}\z/', $login) === 1;
-}
-
-function senha_valida(string $senha): bool
-{
-    return $senha !== '' && strlen($senha) <= 72 && !str_contains($senha, "\0");
-}
-
-function salvar_conta(PDO $pdo, ?int $id, string $perfil, string $login, string $senha): int
-{
-    if ($id === null) {
-        $comando = $pdo->prepare('INSERT INTO usuarios (perfil, login, senha_hash) VALUES (?, ?, ?)');
-        $comando->execute([$perfil, $login, password_hash($senha, PASSWORD_DEFAULT)]);
-        return (int) $pdo->lastInsertId();
-    }
-
-    if ($senha === '') {
-        $comando = $pdo->prepare('UPDATE usuarios SET login = ? WHERE id = ?');
-        $comando->execute([$login, $id]);
-    } else {
-        $comando = $pdo->prepare('UPDATE usuarios SET login = ?, senha_hash = ? WHERE id = ?');
-        $comando->execute([$login, password_hash($senha, PASSWORD_DEFAULT), $id]);
-    }
-    return $id;
-}
-```
-
-### `php/fotos.php`
-
-As fotos ficam em `storage/pacientes/`. O PHP cria a pasta e gera um nome para cada arquivo. A função de upload aceita JPG e PNG com até 2 MB e devolve o caminho que vai para o banco.
-
-```php
-<?php
-
-function preparar_pasta_fotos(): void
-{
-    $pasta = __DIR__ . '/../storage/pacientes';
-    if (!is_dir($pasta) && !@mkdir($pasta, 0777, true) && !is_dir($pasta)) {
-        throw new RuntimeException('Não foi possível criar a pasta de fotos.');
-    }
-}
-
-function novo_caminho_foto(string $extensao): string
-{
-    return 'storage/pacientes/' . bin2hex(random_bytes(16)) . '.' . $extensao;
-}
-
-function arquivo_foto(string $caminho): string
-{
-    return __DIR__ . '/../storage/pacientes/' . basename($caminho);
-}
-
-function salvar_foto(?array $foto): ?string
-{
-    if (!$foto || $foto['error'] === UPLOAD_ERR_NO_FILE) {
-        return null;
-    }
-    if ($foto['error'] !== UPLOAD_ERR_OK || $foto['size'] > 2 * 1024 * 1024) {
-        throw new InvalidArgumentException('Envie uma foto de até 2 MB.');
-    }
-
-    $imagem = @getimagesize($foto['tmp_name']);
-    $extensao = match ($imagem[2] ?? null) {
-        IMAGETYPE_JPEG => 'jpg',
-        IMAGETYPE_PNG => 'png',
-        default => throw new InvalidArgumentException('Escolha uma imagem JPG ou PNG.'),
-    };
-
-    preparar_pasta_fotos();
-    $caminho = novo_caminho_foto($extensao);
-    if (!@move_uploaded_file($foto['tmp_name'], arquivo_foto($caminho))) {
-        throw new RuntimeException('Não foi possível guardar a foto.');
-    }
-    return $caminho;
-}
-
-function remover_foto(?string $caminho): void
-{
-    if ($caminho !== null) {
-        $arquivo = arquivo_foto($caminho);
-        if (is_file($arquivo) && !@unlink($arquivo)) {
-            error_log('Não foi possível remover uma foto do consultório.');
-        }
-    }
-}
-```
-
-### Preparar as fotos de demonstração
-
-Escolha dois retratos fictícios em JPG. Salve-os como `banco/fotos/ana.jpg` e `banco/fotos/bruno.jpg`. Você também pode baixar os retratos abaixo e renomeá-los. [Retrato para Ana](../10-upload-arquivos/exemplos/storage/alunos/aluno-01.jpg) · [Retrato para Bruno](../10-upload-arquivos/exemplos/storage/alunos/aluno-02.jpg) · [Origem das imagens](../10-upload-arquivos/exemplos/#origem-das-imagens)
-
-### `banco/popular.php`
-
-A carga cria cinco contas, copia as fotos para `storage/pacientes/` e agenda quatro consultas. Execute-a com as tabelas vazias.
-
-```php
-<?php
-
-require __DIR__ . '/../php/contas.php';
-require __DIR__ . '/../php/fotos.php';
-
-$senha = 'clinica123';
-$fotosCriadas = [];
-
-try {
-    require __DIR__ . '/../config/conexao.php';
-    if ($pdo->query('SELECT EXISTS(SELECT 1 FROM usuarios)')->fetchColumn()) {
-        exit("O banco já contém cadastros. A carga inicial só roda em um banco vazio.\n");
-    }
-
-    preparar_pasta_fotos();
-    $pdo->beginTransaction();
-    salvar_conta($pdo, null, 'secretaria', 'secretaria', $senha);
-
-    $pacientes = [
-        ['paciente.ana', 'Ana Lima', '(00) 90000-0001', 'ana.jpg'],
-        ['paciente.bruno', 'Bruno Melo', '(00) 90000-0002', 'bruno.jpg'],
-    ];
-    $inserirPaciente = $pdo->prepare('INSERT INTO pacientes (id, nome, telefone, foto_caminho) VALUES (?, ?, ?, ?)');
-    $idsPacientes = [];
-
-    foreach ($pacientes as [$login, $nome, $telefone, $foto]) {
-        $caminho = novo_caminho_foto('jpg');
-        $fotosCriadas[] = $caminho;
-        if (!@copy(__DIR__ . '/fotos/' . $foto, arquivo_foto($caminho))) {
-            throw new RuntimeException('Não foi possível copiar as fotos de demonstração.');
-        }
-        $id = salvar_conta($pdo, null, 'paciente', $login, $senha);
-        $inserirPaciente->execute([$id, $nome, $telefone, $caminho]);
-        $idsPacientes[$login] = $id;
-    }
-
-    $medicos = [
-        ['medico.clara', 'Clara Costa', 'CRM-FICT 01', 'Clínica geral'],
-        ['medico.paulo', 'Paulo Reis', 'CRM-FICT 02', 'Pediatria'],
-    ];
-    $inserirMedico = $pdo->prepare('INSERT INTO medicos (id, nome, crm, especialidade) VALUES (?, ?, ?, ?)');
-    $idsMedicos = [];
-
-    foreach ($medicos as [$login, $nome, $crm, $especialidade]) {
-        $id = salvar_conta($pdo, null, 'medico', $login, $senha);
-        $inserirMedico->execute([$id, $nome, $crm, $especialidade]);
-        $idsMedicos[$login] = $id;
-    }
-
-    $ana = $idsPacientes['paciente.ana'];
-    $bruno = $idsPacientes['paciente.bruno'];
-    $clara = $idsMedicos['medico.clara'];
-    $paulo = $idsMedicos['medico.paulo'];
-
-    $inserirConsulta = $pdo->prepare('INSERT INTO consultas (paciente_id, medico_id, data_hora, anotacoes) VALUES (?, ?, ?, ?)');
-    $inserirConsulta->execute([$ana, $clara, '2030-05-13 09:00:00', 'Consulta inicial. Retorno combinado para a semana seguinte.']);
-    $inserirConsulta->execute([$ana, $clara, '2030-05-20 09:00:00', '']);
-    $inserirConsulta->execute([$ana, $paulo, '2030-05-13 14:00:00', '']);
-    $inserirConsulta->execute([$bruno, $clara, '2030-05-13 10:00:00', '']);
-    $pdo->commit();
-
-    echo "5 contas, 2 pacientes, 2 médicos e 4 consultas de teste cadastradas.\n";
-} catch (Throwable $erro) {
-    if (isset($pdo) && $pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
-    foreach ($fotosCriadas as $foto) {
-        remover_foto($foto);
-    }
-    fwrite(STDERR, 'Falha na carga inicial: ' . $erro->getMessage() . PHP_EOL);
-    exit(1);
-}
-```
-
-```bat
-php banco\popular.php
-```
-
-A saída deve mostrar `5 contas, 2 pacientes, 2 médicos e 4 consultas de teste cadastradas.` Entre essas consultas, Ana Lima tem dois atendimentos com Clara Costa, em datas diferentes.
-
 ## 3. Montar o login e o layout
 
-Toda página protegida inicia a sessão e carrega a conta pelo ID guardado em `$_SESSION['usuario_id']`. Com a conta carregada, a página verifica o perfil antes de trabalhar com os dados.
+O formulário envia usuário, senha e perfil. O perfil indica em qual tabela buscar a conta. A página confere a senha com `password_verify()` e guarda o ID e o perfil na sessão.
 
-### `php/funcoes.php`
-
-`exigir_login()` redireciona quem ainda precisa entrar. `exigir_perfil()` restringe uma página a um perfil específico. `campo_csrf()` coloca no formulário um token da sessão, que `exigir_post()` confere antes de aceitar a operação. `e()` prepara texto para ser exibido como HTML.
+### `php/index.php`
 
 ```php
 <?php
+session_name('clinica_web1_basica');
+session_start();
 
-function e($valor): string
-{
-    return htmlspecialchars((string) $valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
-
-function redirecionar(string $endereco, int $status = 303): void
-{
-    header('Location: ' . $endereco, true, $status);
+if (isset($_SESSION['id'])) {
+    header('Location: /consulta/');
     exit;
 }
 
-function falhar(int $status, string $mensagem, string $voltar = '/'): void
-{
-    global $usuarioLogado;
+$erro = false;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require __DIR__ . '/conexao.php';
 
-    http_response_code($status);
-    $titulo = 'Atenção';
-    require __DIR__ . '/layout/cabecalho.php';
-    echo '<p role="alert">' . e($mensagem) . '</p>';
-    echo '<p><a href="' . e($voltar) . '">Voltar</a></p>';
-    require __DIR__ . '/layout/rodape.php';
+    $tabelas = ['secretaria' => 'secretarias', 'medico' => 'medicos', 'paciente' => 'pacientes'];
+    $perfil = $_POST['perfil'];
+    $tabela = $tabelas[$perfil] ?? null;
+
+    if ($tabela) {
+        $comando = $pdo->prepare("SELECT id, senha FROM $tabela WHERE login = ?");
+        $comando->execute([$_POST['login']]);
+        $conta = $comando->fetch();
+
+        if ($conta && password_verify($_POST['senha'], $conta['senha'])) {
+            session_regenerate_id(true);
+            $_SESSION['id'] = $conta['id'];
+            $_SESSION['perfil'] = $perfil;
+            header('Location: /consulta/');
+            exit;
+        }
+    }
+    $erro = true;
+}
+
+$titulo = 'Entrar';
+require __DIR__ . '/layout/cabecalho.php';
+?>
+<?php if ($erro): ?>
+    <p role="alert">Usuário ou senha incorretos.</p>
+<?php endif; ?>
+<form method="post">
+    <p><label>Perfil
+        <select name="perfil" class="border">
+            <option value="secretaria">Secretária</option>
+            <option value="medico">Médico</option>
+            <option value="paciente">Paciente</option>
+        </select>
+    </label></p>
+    <p><label>Usuário <input name="login" class="border" required></label></p>
+    <p><label>Senha <input type="password" name="senha" class="border" required></label></p>
+    <button class="border px-2">Entrar</button>
+</form>
+<?php require __DIR__ . '/layout/rodape.php'; ?>
+```
+
+### `php/verificar_login.php`
+
+Inclua este arquivo nas telas e nas actions que exigem login.
+
+```php
+<?php
+session_name('clinica_web1_basica');
+session_start();
+
+if (!isset($_SESSION['id'])) {
+    header('Location: /');
     exit;
-}
-
-function id_recebido(int $origem, string $campo = 'id'): int
-{
-    $id = filter_input($origem, $campo, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if (!$id) {
-        falhar(400, 'Informe um ID válido.');
-    }
-    return $id;
-}
-
-function texto_post(string $campo): string
-{
-    return trim((string) filter_input(INPUT_POST, $campo));
-}
-
-function texto_valido(string $valor, int $limite): bool
-{
-    return $valor !== '' && mb_check_encoding($valor, 'UTF-8') && mb_strlen($valor, 'UTF-8') <= $limite;
-}
-
-function exigir_login(): array
-{
-    global $usuarioLogado;
-
-    if (!$usuarioLogado) {
-        redirecionar('/login.php', 302);
-    }
-    return $usuarioLogado;
-}
-
-function exigir_perfil(string $perfil): array
-{
-    $usuario = exigir_login();
-    if ($usuario['perfil'] !== $perfil) {
-        falhar(403, 'Seu perfil não tem acesso a esta operação.', '/consultas/');
-    }
-    return $usuario;
-}
-
-function campo_csrf(): string
-{
-    return '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">';
-}
-
-function exigir_post(): void
-{
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        header('Allow: POST');
-        falhar(405, 'Envie a operação pelo formulário.');
-    }
-    if (!hash_equals($_SESSION['csrf'], texto_post('csrf'))) {
-        falhar(403, 'Abra o formulário novamente e repita a operação.');
-    }
 }
 ```
 
-### `php/inicio.php`
+### `php/secretaria.php`
 
-Inclua este arquivo no início das páginas para carregar as funções, a conexão e a conta da sessão.
+Use este arquivo onde só a secretária pode entrar. Ele também protege as actions abertas por URL direta.
 
 ```php
 <?php
+require __DIR__ . '/verificar_login.php';
 
-require __DIR__ . '/funcoes.php';
+if ($_SESSION['perfil'] !== 'secretaria') {
+    http_response_code(403);
+    exit('Acesso restrito à secretária.');
+}
+```
 
-session_start([
-    'use_strict_mode' => 1,
-    'cookie_httponly' => 1,
-    'cookie_samesite' => 'Lax',
-]);
-$_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+### `php/sair.php`
 
-$usuarioLogado = null;
+```php
+<?php
+require __DIR__ . '/verificar_login.php';
 
-try {
-    require __DIR__ . '/../config/conexao.php';
-} catch (PDOException $erro) {
-    falhar(500, 'Não foi possível conectar ao MySQL. Confira o banco e a conexão.');
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
 }
 
-if (isset($_SESSION['usuario_id'])) {
-    $comando = $pdo->prepare('SELECT id, login, perfil FROM usuarios WHERE id = ?');
-    $comando->execute([$_SESSION['usuario_id']]);
-    $usuarioLogado = $comando->fetch();
-
-    if (!$usuarioLogado) {
-        unset($_SESSION['usuario_id']);
-    }
-}
+session_destroy();
+header('Location: /');
+exit;
 ```
 
 ### `php/layout/cabecalho.php`
 
-O cabeçalho carrega o Tailwind pelo CDN e mostra os links de cadastros à secretária. Cada página define `$titulo` antes de incluir o layout. [Tailwind Play CDN](https://tailwindcss.com/docs/installation/play-cdn)
+O layout usa Tailwind pelo CDN para dar espaço aos textos e marcar links, campos e botões.
 
 ```php
 <!doctype html>
@@ -466,1043 +224,655 @@ O cabeçalho carrega o Tailwind pelo CDN e mostra os links de cadastros à secre
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= e($titulo) ?> · Clínica médica</title>
+    <title><?= htmlspecialchars($titulo) ?> · Clínica médica</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-    <style type="text/tailwindcss">
-        @layer base {
-            main a { @apply text-teal-800 underline underline-offset-4; }
-            label { @apply block font-medium; }
-            input:not([type="hidden"]), select, textarea {
-                @apply mt-1 block w-full rounded border border-slate-300 bg-white p-2 font-normal;
-            }
-            main button { @apply cursor-pointer rounded bg-teal-800 px-3 py-2 font-medium text-white; }
-            th, td { @apply border-b border-slate-200 px-3 py-2 text-left; }
-        }
-    </style>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900">
-    <header class="border-b border-slate-200 bg-white">
-        <nav aria-label="Menu principal" class="mx-auto flex max-w-4xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4">
-            <a class="font-semibold text-teal-900" href="/">Clínica médica</a>
-            <?php if ($usuarioLogado): ?>
-                <a href="/consultas/">Consultas</a>
-                <?php if ($usuarioLogado['perfil'] === 'secretaria'): ?>
-                    <a href="/pacientes/">Pacientes</a>
-                    <a href="/medicos/">Médicos</a>
+<body class="mx-auto max-w-3xl p-4">
+    <header class="mb-4 border-b">
+        <p class="font-bold">Clínica médica</p>
+        <?php if (isset($_SESSION['id'])): ?>
+            <nav aria-label="Menu principal" class="flex flex-wrap gap-4">
+                <a href="/consulta/" class="underline">Consultas</a>
+                <?php if ($_SESSION['perfil'] === 'secretaria'): ?>
+                    <a href="/medico/" class="underline">Médicos</a>
+                    <a href="/paciente/" class="underline">Pacientes</a>
                 <?php endif; ?>
-                <form method="post" action="/sair.php" class="flex items-center gap-3 sm:ml-auto">
-                    <?= campo_csrf() ?>
-                    <span class="text-sm text-slate-600"><?= e($usuarioLogado['login']) ?></span>
-                    <button class="cursor-pointer underline">Sair</button>
+                <form method="post" action="/sair.php">
+                    <button class="underline">Sair</button>
                 </form>
-            <?php endif; ?>
-        </nav>
+            </nav>
+        <?php endif; ?>
     </header>
-    <main class="mx-auto max-w-4xl space-y-5 px-4 py-8">
-        <h1 class="text-2xl font-semibold"><?= e($titulo) ?></h1>
+    <main class="space-y-3">
+        <h1 class="text-xl font-bold"><?= htmlspecialchars($titulo) ?></h1>
 ```
 
 ### `php/layout/rodape.php`
 
-Inclua este arquivo depois do conteúdo de cada tela.
-
 ```php
-    </main>
+</main>
 </body>
 </html>
 ```
 
-### `public/index.php`
-
-A página inicial encaminha o visitante para a agenda ou para o formulário de login.
-
-```php
-<?php
-
-require __DIR__ . '/../php/inicio.php';
-
-redirecionar($usuarioLogado ? '/consultas/' : '/login.php', 302);
-```
-
-### `public/login.php`
-
-O formulário envia usuário e senha por POST. `password_verify()` confere a senha com o hash do banco. O ID da conta segue na sessão para as próximas requisições.
-
-```php
-<?php
-
-require __DIR__ . '/../php/inicio.php';
-require __DIR__ . '/../php/contas.php';
-
-if ($usuarioLogado) {
-    redirecionar('/consultas/', 302);
-}
-
-$login = '';
-$erro = null;
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    exigir_post();
-    $login = texto_post('login');
-    $senha = (string) filter_input(INPUT_POST, 'senha');
-
-    $comando = $pdo->prepare('SELECT id, senha_hash FROM usuarios WHERE login = ?');
-    $comando->execute([$login]);
-    $conta = $comando->fetch();
-
-    if ($conta && senha_valida($senha) && password_verify($senha, $conta['senha_hash'])) {
-        session_regenerate_id(true);
-        $_SESSION['usuario_id'] = $conta['id'];
-        $_SESSION['csrf'] = bin2hex(random_bytes(32));
-        redirecionar('/consultas/');
-    }
-
-    http_response_code(401);
-    $erro = 'Usuário ou senha inválidos.';
-}
-
-$titulo = 'Entrar';
-require __DIR__ . '/../php/layout/cabecalho.php';
-?>
-
-<?php if ($erro): ?>
-    <p role="alert" class="text-red-800"><?= e($erro) ?></p>
-<?php endif; ?>
-
-<form method="post" action="/login.php" class="max-w-sm space-y-4">
-    <?= campo_csrf() ?>
-    <label>Usuário <input name="login" value="<?= e($login) ?>" autocomplete="username" maxlength="50" required></label>
-    <label>Senha <input type="password" name="senha" autocomplete="current-password" required></label>
-    <button>Entrar</button>
-</form>
-
-<?php require __DIR__ . '/../php/layout/rodape.php'; ?>
-```
-
-### `public/sair.php`
-
-O botão **Sair** envia um POST, encerra a sessão e volta ao login.
-
-```php
-<?php
-
-require __DIR__ . '/../php/inicio.php';
-
-exigir_login();
-exigir_post();
-
-$_SESSION = [];
-session_destroy();
-redirecionar('/login.php');
-```
-
-### `public/consultas/index.php`
-
-Crie uma página provisória para conferir se a sessão funciona. No passo 6, você troca o conteúdo deste arquivo pela lista de consultas.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-
-$usuario = exigir_login();
-$titulo = 'Consultas';
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<p>Sessão iniciada para <?= e($usuario['login']) ?>.</p>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### Conferir a sessão
-
-Abra outro CMD em `clinica-web1` e inicie o servidor. `-t public` define quais arquivos ficam acessíveis pelo navegador. Mantenha esse CMD aberto enquanto cria as próximas telas. Se a porta `8012` estiver ocupada, use outra no comando e nos endereços que abrir.
-
-```bat
-php -S localhost:8012 -t public
-```
-
-Abra a página inicial. Tente entrar com uma senha incorreta e depois use `secretaria` com a senha `clinica123`. A página provisória deve mostrar `Sessão iniciada para secretaria.` Clique em **Sair** e tente abrir `/consultas/` de novo. O navegador deve voltar ao login. Você vai criar os destinos de **Médicos** e **Pacientes** nas próximas etapas. [Abrir a clínica](http://localhost:8012/)
-
 ## 4. Cadastrar médicos
 
-A secretária cadastra o médico e seu login no mesmo formulário. A ação recupera o ID gerado para a conta com `lastInsertId()` e usa esse ID no cadastro do médico. Uma transação confirma as duas gravações juntas.
+A secretária preenche o cadastro e cria o login no mesmo formulário. Ao editar, altera os dados do médico. O banco guarda a senha com `password_hash()` no cadastro.
 
-### `php/medicos.php`
-
-Use a mesma função para buscar o médico nos detalhes e no formulário de edição.
+### `php/medico/index.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-function buscar_medico(PDO $pdo, int $id, bool $bloquear = false): array
-{
-    $sql = 'SELECT m.*, u.login FROM medicos m JOIN usuarios u ON u.id = m.id WHERE m.id = ?';
-    if ($bloquear) {
-        $sql .= ' FOR UPDATE';
-    }
-    $comando = $pdo->prepare($sql);
-    $comando->execute([$id]);
-    $medico = $comando->fetch();
-    if (!$medico) {
-        falhar(404, 'Médico não encontrado.', '/medicos/');
-    }
-    return $medico;
-}
-```
-
-### `public/medicos/index.php`
-
-A lista usa `SELECT` e coloca um link de detalhes no nome de cada médico.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-
-exigir_perfil('secretaria');
-$medicos = $pdo->query('SELECT id, nome, crm, especialidade FROM medicos ORDER BY nome')->fetchAll();
-
+$registros = $pdo->query('SELECT id, nome, crm FROM medicos ORDER BY nome')->fetchAll();
 $titulo = 'Médicos';
-require __DIR__ . '/../../php/layout/cabecalho.php';
+require __DIR__ . '/../layout/cabecalho.php';
 ?>
-
-<p><a href="/medicos/form.php">Cadastrar médico</a></p>
-
-<?php if ($medicos): ?>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="w-full">
-            <thead class="bg-slate-100">
-                <tr><th scope="col">Nome</th><th scope="col">CRM</th><th scope="col">Especialidade</th></tr>
-            </thead>
-            <tbody>
-                <?php foreach ($medicos as $medico): ?>
-                    <tr>
-                        <td><a href="/medicos/detalhes.php?id=<?= e($medico['id']) ?>"><?= e($medico['nome']) ?></a></td>
-                        <td><?= e($medico['crm']) ?></td>
-                        <td><?= e($medico['especialidade']) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-<?php else: ?>
-    <p>Nenhum médico cadastrado.</p>
-<?php endif; ?>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
+<p><a href="form.php" class="underline">Cadastrar médico</a></p>
+<ul>
+    <?php foreach ($registros as $registro): ?>
+        <li>
+            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= htmlspecialchars($registro['nome']) ?></a>
+            · <?= htmlspecialchars($registro['crm']) ?>
+        </li>
+    <?php endforeach; ?>
+</ul>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
 ```
 
-### `public/medicos/detalhes.php`
+### `php/medico/form.php`
 
-Mostre o cadastro e envie o ID por POST quando a secretária escolher excluir.
+O campo oculto `id` é enviado só na edição. A action usa esse campo para decidir entre `INSERT` e `UPDATE`.
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/medicos.php';
+$registro = null;
+if (isset($_GET['id'])) {
+    $comando = $pdo->prepare('SELECT * FROM medicos WHERE id = ?');
+    $comando->execute([$_GET['id']]);
+    $registro = $comando->fetch();
+    if (!$registro) {
+        http_response_code(404);
+        exit('Cadastro não encontrado.');
+    }
+}
 
-exigir_perfil('secretaria');
-$id = id_recebido(INPUT_GET);
-$medico = buscar_medico($pdo, $id);
-
-$titulo = $medico['nome'];
-require __DIR__ . '/../../php/layout/cabecalho.php';
+$titulo = $registro ? 'Editar médico' : 'Cadastrar médico';
+require __DIR__ . '/../layout/cabecalho.php';
 ?>
-
-<dl class="space-y-2">
-    <div><dt class="font-medium">CRM</dt><dd><?= e($medico['crm']) ?></dd></div>
-    <div><dt class="font-medium">Especialidade</dt><dd><?= e($medico['especialidade']) ?></dd></div>
-    <div><dt class="font-medium">Usuário</dt><dd><?= e($medico['login']) ?></dd></div>
-</dl>
-
-<div class="flex flex-wrap items-center gap-4">
-    <a href="/medicos/">Voltar à lista</a>
-    <a href="/medicos/form.php?id=<?= e($id) ?>">Editar médico</a>
-    <form method="post" action="/medicos/excluir.php">
-        <?= campo_csrf() ?>
-        <input type="hidden" name="id" value="<?= e($id) ?>">
-        <button class="bg-red-800">Excluir médico</button>
-    </form>
-</div>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### `public/medicos/form.php`
-
-Use um só formulário para cadastrar e editar. Em uma edição, o campo oculto carrega o ID e a senha pode ficar em branco.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/medicos.php';
-
-exigir_perfil('secretaria');
-$medico = isset($_GET['id']) ? buscar_medico($pdo, id_recebido(INPUT_GET)) : null;
-$titulo = $medico ? 'Editar médico' : 'Cadastrar médico';
-
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<form method="post" action="/medicos/salvar.php" class="max-w-lg space-y-4">
-    <?= campo_csrf() ?>
-    <?php if ($medico): ?>
-        <input type="hidden" name="id" value="<?= e($medico['id']) ?>">
+<form method="post" action="salvar.php" class="space-y-2">
+    <?php if ($registro): ?>
+        <input type="hidden" name="id" value="<?= $registro['id'] ?>">
     <?php endif; ?>
-    <label>Nome <input name="nome" value="<?= e($medico['nome'] ?? '') ?>" maxlength="100" required></label>
-    <label>CRM <input name="crm" value="<?= e($medico['crm'] ?? '') ?>" maxlength="20" required></label>
-    <label>Especialidade <input name="especialidade" value="<?= e($medico['especialidade'] ?? '') ?>" maxlength="100" required></label>
-    <label>Usuário <input name="login" value="<?= e($medico['login'] ?? '') ?>" maxlength="50" required></label>
-    <label>
-        <?= $medico ? 'Nova senha (opcional)' : 'Senha' ?>
-        <input type="password" name="senha" autocomplete="new-password" maxlength="72" <?= $medico ? '' : 'required' ?>>
-    </label>
-    <div class="flex items-center gap-4">
-        <button>Salvar</button>
-        <a href="/medicos/">Cancelar</a>
-    </div>
+    <p><label>Nome <input name="nome" class="border" value="<?= htmlspecialchars($registro['nome'] ?? '') ?>" required></label></p>
+    <p><label>CRM <input name="crm" class="border" value="<?= htmlspecialchars($registro['crm'] ?? '') ?>" required></label></p>
+    <p><label>Especialidade <input name="especialidade" class="border" value="<?= htmlspecialchars($registro['especialidade'] ?? '') ?>" required></label></p>
+    <?php if (!$registro): ?>
+        <p><label>Usuário <input name="login" class="border" required></label></p>
+        <p><label>Senha <input type="password" name="senha" class="border" required></label></p>
+    <?php endif; ?>
+    <button class="border px-2">Salvar</button>
+    <a href="/medico/" class="underline">Voltar</a>
 </form>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
 ```
 
-### `public/medicos/salvar.php`
-
-A ação lê os campos recebidos por POST. Sem ID, insere. Com ID, atualiza.
+### `php/medico/salvar.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/medicos.php';
-require __DIR__ . '/../../php/contas.php';
-
-exigir_perfil('secretaria');
-exigir_post();
-
-$id = isset($_POST['id']) ? id_recebido(INPUT_POST) : null;
-$nome = texto_post('nome');
-$crm = texto_post('crm');
-$especialidade = texto_post('especialidade');
-$login = texto_post('login');
-$senha = (string) filter_input(INPUT_POST, 'senha');
-$formulario = $id ? '/medicos/form.php?id=' . $id : '/medicos/form.php';
-
-if (!texto_valido($nome, 100) || !texto_valido($crm, 20) || !texto_valido($especialidade, 100)) {
-    falhar(422, 'Preencha o nome, o CRM e a especialidade.', $formulario);
-}
-if (!login_valido($login)) {
-    falhar(422, 'Use letras sem acento, números, ponto, hífen ou sublinhado no usuário.', $formulario);
-}
-if (($id === null || $senha !== '') && !senha_valida($senha)) {
-    falhar(422, 'Informe uma senha de até 72 bytes.', $formulario);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
 }
 
-$pdo->beginTransaction();
-
-try {
-    if ($id !== null) {
-        buscar_medico($pdo, $id, true);
-    }
-    $idConta = salvar_conta($pdo, $id, 'medico', $login, $senha);
-    if ($id === null) {
-        $comando = $pdo->prepare('INSERT INTO medicos (nome, crm, especialidade, id) VALUES (?, ?, ?, ?)');
-    } else {
-        $comando = $pdo->prepare('UPDATE medicos SET nome = ?, crm = ?, especialidade = ? WHERE id = ?');
-    }
-    $comando->execute([$nome, $crm, $especialidade, $idConta]);
-    $pdo->commit();
-} catch (PDOException $erro) {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
-    if (($erro->errorInfo[1] ?? null) === 1062) {
-        falhar(422, 'Já existe uma conta com esse usuário ou um médico com esse CRM.', $formulario);
-    }
-    throw $erro;
+if (isset($_POST['id'])) {
+    $comando = $pdo->prepare('UPDATE medicos SET nome = ?, crm = ?, especialidade = ? WHERE id = ?');
+    $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['id']]);
+} else {
+    $senha = password_hash($_POST['senha'], PASSWORD_DEFAULT);
+    $comando = $pdo->prepare('INSERT INTO medicos (nome, crm, especialidade, login, senha) VALUES (?, ?, ?, ?, ?)');
+    $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['login'], $senha]);
 }
 
-redirecionar('/medicos/detalhes.php?id=' . $idConta);
+header('Location: /medico/');
+exit;
 ```
 
-### `public/medicos/excluir.php`
-
-Ao excluir a conta de um médico, o banco exclui também o cadastro ligado a ela. Se houver consultas, o MySQL exige que elas sejam removidas primeiro.
+### `php/medico/detalhes.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
+$comando = $pdo->prepare('SELECT * FROM medicos WHERE id = ?');
+$comando->execute([$_GET['id']]);
+$registro = $comando->fetch();
 
-exigir_perfil('secretaria');
-exigir_post();
+if (!$registro) {
+    http_response_code(404);
+    exit('Cadastro não encontrado.');
+}
 
-$id = id_recebido(INPUT_POST);
-$comando = $pdo->prepare("DELETE FROM usuarios WHERE id = ? AND perfil = 'medico'");
+$titulo = $registro['nome'];
+require __DIR__ . '/../layout/cabecalho.php';
+?>
+<p>CRM: <?= htmlspecialchars($registro['crm']) ?></p>
+<p>Especialidade: <?= htmlspecialchars($registro['especialidade']) ?></p>
+<p><a href="form.php?id=<?= $registro['id'] ?>" class="underline">Editar médico</a></p>
+<form method="post" action="excluir.php">
+    <input type="hidden" name="id" value="<?= $registro['id'] ?>">
+    <button class="border px-2">Excluir médico</button>
+</form>
+<p><a href="/medico/" class="underline">Voltar</a></p>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
+```
+
+### `php/medico/excluir.php`
+
+```php
+<?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
 
 try {
-    $comando->execute([$id]);
+    $comando = $pdo->prepare('DELETE FROM medicos WHERE id = ?');
+    $comando->execute([$_POST['id']]);
 } catch (PDOException $erro) {
     if (($erro->errorInfo[1] ?? null) === 1451) {
-        falhar(409, 'Exclua as consultas deste médico antes de remover seu cadastro.', '/medicos/detalhes.php?id=' . $id);
+        http_response_code(409);
+        exit('Exclua primeiro as consultas deste cadastro.');
     }
     throw $erro;
 }
 
-if ($comando->rowCount() === 0) {
-    falhar(404, 'Médico não encontrado.', '/medicos/');
-}
-redirecionar('/medicos/');
+header('Location: /medico/');
+exit;
 ```
 
-Entre com `secretaria` e abra **Médicos**. Cadastre um médico fictício, abra seus detalhes, altere a especialidade e exclua esse cadastro de teste.
+## 5. Cadastrar pacientes
 
-## 5. Cadastrar pacientes com foto
+O formulário do paciente é parecido com o do médico. A foto é opcional. `enctype` permite enviar o arquivo, e a action o recebe por `$_FILES`. O banco guarda o caminho em `foto_caminho`.
 
-O cadastro de pacientes segue o fluxo de conta e cadastro do passo anterior. O formulário usa `enctype="multipart/form-data"` para enviar a foto junto aos outros campos. Na ação, o arquivo chega em `$_FILES['foto']`.
-
-### `php/pacientes.php`
-
-Busque pelo ID o cadastro com o caminho da foto e o nome de usuário.
+### `php/paciente/index.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-function buscar_paciente(PDO $pdo, int $id, bool $bloquear = false): array
-{
-    $sql = 'SELECT p.*, u.login FROM pacientes p JOIN usuarios u ON u.id = p.id WHERE p.id = ?';
-    if ($bloquear) {
-        $sql .= ' FOR UPDATE';
+$registros = $pdo->query('SELECT id, nome, telefone FROM pacientes ORDER BY nome')->fetchAll();
+$titulo = 'Pacientes';
+require __DIR__ . '/../layout/cabecalho.php';
+?>
+<p><a href="form.php" class="underline">Cadastrar paciente</a></p>
+<ul>
+    <?php foreach ($registros as $registro): ?>
+        <li>
+            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= htmlspecialchars($registro['nome']) ?></a>
+            · <?= htmlspecialchars($registro['telefone']) ?>
+        </li>
+    <?php endforeach; ?>
+</ul>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
+```
+
+### `php/paciente/form.php`
+
+O campo oculto `id` é enviado só na edição. A action usa esse campo para decidir entre `INSERT` e `UPDATE`.
+
+```php
+<?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
+
+$registro = null;
+if (isset($_GET['id'])) {
+    $comando = $pdo->prepare('SELECT * FROM pacientes WHERE id = ?');
+    $comando->execute([$_GET['id']]);
+    $registro = $comando->fetch();
+    if (!$registro) {
+        http_response_code(404);
+        exit('Cadastro não encontrado.');
     }
-    $comando = $pdo->prepare($sql);
+}
+
+$titulo = $registro ? 'Editar paciente' : 'Cadastrar paciente';
+require __DIR__ . '/../layout/cabecalho.php';
+?>
+<form method="post" action="salvar.php" enctype="multipart/form-data" class="space-y-2">
+    <?php if ($registro): ?>
+        <input type="hidden" name="id" value="<?= $registro['id'] ?>">
+    <?php endif; ?>
+    <p><label>Nome <input name="nome" class="border" value="<?= htmlspecialchars($registro['nome'] ?? '') ?>" required></label></p>
+    <p><label>Telefone <input name="telefone" class="border" value="<?= htmlspecialchars($registro['telefone'] ?? '') ?>" required></label></p>
+    <p><label>Foto (JPG) <input type="file" name="foto" accept="image/jpeg" class="border"></label></p>
+    <?php if (!$registro): ?>
+        <p><label>Usuário <input name="login" class="border" required></label></p>
+        <p><label>Senha <input type="password" name="senha" class="border" required></label></p>
+    <?php endif; ?>
+    <button class="border px-2">Salvar</button>
+    <a href="/paciente/" class="underline">Voltar</a>
+</form>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
+```
+
+### `php/paciente/salvar.php`
+
+A action usa `move_uploaded_file()` para guardar o JPG. Sem foto nova, o `UPDATE` reaproveita o caminho atual. Ao trocar a foto, o arquivo antigo é removido depois de gravar o novo caminho.
+
+```php
+<?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
+
+$id = $_POST['id'] ?? null;
+$fotoAnterior = null;
+if ($id !== null) {
+    $comando = $pdo->prepare('SELECT foto_caminho FROM pacientes WHERE id = ?');
     $comando->execute([$id]);
     $paciente = $comando->fetch();
     if (!$paciente) {
-        falhar(404, 'Paciente não encontrado.', '/pacientes/');
+        http_response_code(404);
+        exit('Paciente não encontrado.');
     }
-    return $paciente;
-}
-```
-
-### `public/pacientes/index.php`
-
-Mostre nome e telefone. O nome leva aos detalhes.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-
-exigir_perfil('secretaria');
-$pacientes = $pdo->query('SELECT id, nome, telefone FROM pacientes ORDER BY nome')->fetchAll();
-
-$titulo = 'Pacientes';
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<p><a href="/pacientes/form.php">Cadastrar paciente</a></p>
-
-<?php if ($pacientes): ?>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="w-full">
-            <thead class="bg-slate-100">
-                <tr><th scope="col">Nome</th><th scope="col">Telefone</th></tr>
-            </thead>
-            <tbody>
-                <?php foreach ($pacientes as $paciente): ?>
-                    <tr>
-                        <td><a href="/pacientes/detalhes.php?id=<?= e($paciente['id']) ?>"><?= e($paciente['nome']) ?></a></td>
-                        <td><?= e($paciente['telefone']) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-<?php else: ?>
-    <p>Nenhum paciente cadastrado.</p>
-<?php endif; ?>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### `public/pacientes/detalhes.php`
-
-A tag `<img>` usa o endereço de `foto.php` com o ID do paciente.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/pacientes.php';
-
-exigir_perfil('secretaria');
-$id = id_recebido(INPUT_GET);
-$paciente = buscar_paciente($pdo, $id);
-
-$titulo = $paciente['nome'];
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<img src="/pacientes/foto.php?id=<?= e($id) ?>" alt="Foto de perfil de <?= e($paciente['nome']) ?>"
-     width="96" height="96" class="size-24 rounded-lg object-cover">
-
-<dl class="space-y-2">
-    <div><dt class="font-medium">Telefone</dt><dd><?= e($paciente['telefone']) ?></dd></div>
-    <div><dt class="font-medium">Usuário</dt><dd><?= e($paciente['login']) ?></dd></div>
-</dl>
-
-<div class="flex flex-wrap items-center gap-4">
-    <a href="/pacientes/">Voltar à lista</a>
-    <a href="/pacientes/form.php?id=<?= e($id) ?>">Editar paciente</a>
-    <form method="post" action="/pacientes/excluir.php">
-        <?= campo_csrf() ?>
-        <input type="hidden" name="id" value="<?= e($id) ?>">
-        <button class="bg-red-800">Excluir paciente</button>
-    </form>
-</div>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### `public/pacientes/form.php`
-
-Peça uma imagem no cadastro. Na edição, deixar o campo vazio mantém a foto atual.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/pacientes.php';
-
-exigir_perfil('secretaria');
-$paciente = isset($_GET['id']) ? buscar_paciente($pdo, id_recebido(INPUT_GET)) : null;
-$titulo = $paciente ? 'Editar paciente' : 'Cadastrar paciente';
-
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<form method="post" action="/pacientes/salvar.php" enctype="multipart/form-data" class="max-w-lg space-y-4">
-    <?= campo_csrf() ?>
-    <?php if ($paciente): ?>
-        <input type="hidden" name="id" value="<?= e($paciente['id']) ?>">
-    <?php endif; ?>
-    <label>Nome <input name="nome" value="<?= e($paciente['nome'] ?? '') ?>" maxlength="100" required></label>
-    <label>Telefone <input type="tel" name="telefone" value="<?= e($paciente['telefone'] ?? '') ?>" maxlength="20" required></label>
-    <label>
-        Foto de perfil
-        <input type="file" name="foto" accept="image/jpeg,image/png" aria-describedby="ajuda-foto" <?= $paciente ? '' : 'required' ?>>
-    </label>
-    <p id="ajuda-foto" class="text-sm text-slate-600">
-        JPG ou PNG, até 2 MB. <?= $paciente ? 'Deixe em branco para manter a foto atual.' : '' ?>
-    </p>
-    <label>Usuário <input name="login" value="<?= e($paciente['login'] ?? '') ?>" maxlength="50" required></label>
-    <label>
-        <?= $paciente ? 'Nova senha (opcional)' : 'Senha' ?>
-        <input type="password" name="senha" autocomplete="new-password" maxlength="72" <?= $paciente ? '' : 'required' ?>>
-    </label>
-    <div class="flex items-center gap-4">
-        <button>Salvar</button>
-        <a href="/pacientes/">Cancelar</a>
-    </div>
-</form>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### `public/pacientes/salvar.php`
-
-`salvar_foto()` usa `move_uploaded_file()` para guardar o arquivo em disco. `pacientes.foto_caminho` recebe um caminho como `storage/pacientes/3f42...jpg`. Depois de gravar uma foto nova, remova a anterior.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/pacientes.php';
-require __DIR__ . '/../../php/contas.php';
-require __DIR__ . '/../../php/fotos.php';
-
-exigir_perfil('secretaria');
-exigir_post();
-
-$id = isset($_POST['id']) ? id_recebido(INPUT_POST) : null;
-$nome = texto_post('nome');
-$telefone = texto_post('telefone');
-$login = texto_post('login');
-$senha = (string) filter_input(INPUT_POST, 'senha');
-$formulario = $id ? '/pacientes/form.php?id=' . $id : '/pacientes/form.php';
-
-if (!texto_valido($nome, 100) || !texto_valido($telefone, 20)) {
-    falhar(422, 'Preencha o nome e o telefone.', $formulario);
-}
-if (!login_valido($login)) {
-    falhar(422, 'Use letras sem acento, números, ponto, hífen ou sublinhado no usuário.', $formulario);
-}
-if (($id === null || $senha !== '') && !senha_valida($senha)) {
-    falhar(422, 'Informe uma senha de até 72 bytes.', $formulario);
+    $fotoAnterior = $paciente['foto_caminho'];
 }
 
-$fotoNova = null;
-$fotoAnterior = null;
-$pdo->beginTransaction();
+$novaFoto = null;
+$foto = $_FILES['foto'] ?? null;
+if ($foto && $foto['error'] !== UPLOAD_ERR_NO_FILE) {
+    $imagem = $foto['error'] === UPLOAD_ERR_OK ? @getimagesize($foto['tmp_name']) : false;
+    if (($imagem[2] ?? null) !== IMAGETYPE_JPEG) {
+        http_response_code(400);
+        exit('Envie uma imagem JPG.');
+    }
+    $novaFoto = 'paciente/fotos/' . bin2hex(random_bytes(8)) . '.jpg';
+    if (!move_uploaded_file($foto['tmp_name'], __DIR__ . '/../' . $novaFoto)) {
+        http_response_code(500);
+        exit('Não foi possível salvar a foto.');
+    }
+}
 
 try {
     if ($id !== null) {
-        $paciente = buscar_paciente($pdo, $id, true);
-        $fotoAnterior = $paciente['foto_caminho'];
-    }
-    $fotoNova = salvar_foto($_FILES['foto'] ?? null);
-    $caminho = $fotoNova ?? $fotoAnterior;
-    if ($caminho === null) {
-        throw new InvalidArgumentException('Escolha uma foto de perfil.');
-    }
-
-    $idConta = salvar_conta($pdo, $id, 'paciente', $login, $senha);
-    if ($id === null) {
-        $comando = $pdo->prepare('INSERT INTO pacientes (nome, telefone, foto_caminho, id) VALUES (?, ?, ?, ?)');
-    } else {
         $comando = $pdo->prepare('UPDATE pacientes SET nome = ?, telefone = ?, foto_caminho = ? WHERE id = ?');
+        $comando->execute([$_POST['nome'], $_POST['telefone'], $novaFoto ?? $fotoAnterior, $id]);
+    } else {
+        $senha = password_hash($_POST['senha'], PASSWORD_DEFAULT);
+        $comando = $pdo->prepare('INSERT INTO pacientes (nome, telefone, foto_caminho, login, senha) VALUES (?, ?, ?, ?, ?)');
+        $comando->execute([$_POST['nome'], $_POST['telefone'], $novaFoto, $_POST['login'], $senha]);
     }
-    $comando->execute([$nome, $telefone, $caminho, $idConta]);
-    $pdo->commit();
-} catch (Throwable $erro) {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
-    remover_foto($fotoNova);
-
-    if ($erro instanceof InvalidArgumentException) {
-        falhar(422, $erro->getMessage(), $formulario);
-    }
-    if ($erro instanceof PDOException && ($erro->errorInfo[1] ?? null) === 1062) {
-        falhar(422, 'Já existe uma conta com esse usuário.', $formulario);
-    }
-    if ($erro instanceof RuntimeException && !$erro instanceof PDOException) {
-        falhar(500, $erro->getMessage(), $formulario);
+} catch (PDOException $erro) {
+    if ($novaFoto !== null) {
+        unlink(__DIR__ . '/../' . $novaFoto);
     }
     throw $erro;
 }
 
-if ($fotoNova !== null) {
-    remover_foto($fotoAnterior);
+if ($novaFoto !== null && $fotoAnterior !== null) {
+    unlink(__DIR__ . '/../' . $fotoAnterior);
 }
-redirecionar('/pacientes/detalhes.php?id=' . $idConta);
+
+header('Location: /paciente/');
+exit;
 ```
 
-### `public/pacientes/foto.php`
-
-Como o arquivo está fora de `public/`, esta página usa o caminho do banco para enviar a imagem depois de verificar o perfil da secretária.
+### `php/paciente/detalhes.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/pacientes.php';
-require __DIR__ . '/../../php/fotos.php';
+$comando = $pdo->prepare('SELECT * FROM pacientes WHERE id = ?');
+$comando->execute([$_GET['id']]);
+$registro = $comando->fetch();
 
-exigir_perfil('secretaria');
-$paciente = buscar_paciente($pdo, id_recebido(INPUT_GET));
-$arquivo = arquivo_foto($paciente['foto_caminho']);
-
-if (!is_file($arquivo)) {
-    falhar(404, 'Foto não encontrada.', '/pacientes/');
+if (!$registro) {
+    http_response_code(404);
+    exit('Cadastro não encontrado.');
 }
 
-$tipo = pathinfo($arquivo, PATHINFO_EXTENSION) === 'png' ? 'image/png' : 'image/jpeg';
-header('Content-Type: ' . $tipo);
-header('X-Content-Type-Options: nosniff');
-readfile($arquivo);
+$titulo = $registro['nome'];
+require __DIR__ . '/../layout/cabecalho.php';
+?>
+<p>Telefone: <?= htmlspecialchars($registro['telefone']) ?></p>
+<?php if ($registro['foto_caminho']): ?>
+    <img src="/<?= htmlspecialchars($registro['foto_caminho']) ?>" width="120" alt="Foto do paciente">
+<?php elseif (is_file(__DIR__ . '/foto-padrao.jpg')): ?>
+    <img src="/paciente/foto-padrao.jpg" width="120" alt="Foto padrão do paciente">
+<?php else: ?>
+    <p>Paciente sem foto.</p>
+<?php endif; ?>
+<p><a href="form.php?id=<?= $registro['id'] ?>" class="underline">Editar paciente</a></p>
+<form method="post" action="excluir.php">
+    <input type="hidden" name="id" value="<?= $registro['id'] ?>">
+    <button class="border px-2">Excluir paciente</button>
+</form>
+<p><a href="/paciente/" class="underline">Voltar</a></p>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
 ```
 
-### `public/pacientes/excluir.php`
-
-Exclua a conta e o cadastro. Depois que o banco confirmar a exclusão, remova a foto.
+### `php/paciente/excluir.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/pacientes.php';
-require __DIR__ . '/../../php/fotos.php';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
 
-exigir_perfil('secretaria');
-exigir_post();
-
-$id = id_recebido(INPUT_POST);
-$pdo->beginTransaction();
+$comando = $pdo->prepare('SELECT foto_caminho FROM pacientes WHERE id = ?');
+$comando->execute([$_POST['id']]);
+$caminho = $comando->fetchColumn();
 
 try {
-    $paciente = buscar_paciente($pdo, $id, true);
-    $comando = $pdo->prepare('DELETE FROM usuarios WHERE id = ?');
-    $comando->execute([$id]);
-    $pdo->commit();
+    $comando = $pdo->prepare('DELETE FROM pacientes WHERE id = ?');
+    $comando->execute([$_POST['id']]);
 } catch (PDOException $erro) {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
     if (($erro->errorInfo[1] ?? null) === 1451) {
-        falhar(409, 'Exclua as consultas deste paciente antes de remover seu cadastro.', '/pacientes/detalhes.php?id=' . $id);
+        http_response_code(409);
+        exit('Exclua primeiro as consultas deste cadastro.');
     }
     throw $erro;
 }
 
-remover_foto($paciente['foto_caminho']);
-redirecionar('/pacientes/');
+if ($caminho) {
+    unlink(__DIR__ . '/../' . $caminho);
+}
+
+header('Location: /paciente/');
+exit;
 ```
 
-Abra **Pacientes** como secretária. Cadastre um paciente fictício com foto, altere só o telefone e confira nos detalhes se a foto continuou aparecendo. Envie outra foto e confira a substituição. Exclua o cadastro de teste ao terminar.
+Se quiser exibir uma foto quando `foto_caminho` for `NULL`, escolha uma imagem fictícia e salve como `php/paciente/foto-padrao.jpg`.
 
 ## 6. Agendar e anotar consultas
 
-Cada consulta guarda os IDs do paciente e do médico. O `JOIN` busca os nomes para a tela. A função `filtro_consultas()` escolhe a condição usada na lista, nos detalhes e no PDF. Para médico e paciente, o `?` recebe o ID da conta que está na sessão.
+O formulário envia os IDs de um médico e de um paciente já cadastrados. Na lista e nos detalhes, o `JOIN` busca os nomes. As páginas usam o ID e o perfil da sessão para decidir quais consultas mostrar.
 
-### `php/consultas.php`
-
-A função `buscar_consulta()` combina esse filtro com o ID da consulta. Ela devolve o atendimento somente para quem pode abrir seus detalhes.
+### `php/consulta/index.php`
 
 ```php
 <?php
+require __DIR__ . '/../verificar_login.php';
+require __DIR__ . '/../conexao.php';
 
-const SELECT_CONSULTAS = 'SELECT c.*, m.nome AS medico, p.nome AS paciente
-    FROM consultas c
-    JOIN medicos m ON m.id = c.medico_id
-    JOIN pacientes p ON p.id = c.paciente_id';
+$sql = 'SELECT c.id, c.data_hora, p.nome AS paciente, m.nome AS medico
+        FROM consultas c
+        JOIN pacientes p ON p.id = c.paciente_id
+        JOIN medicos m ON m.id = c.medico_id';
 
-function filtro_consultas(array $usuario): array
-{
-    return match ($usuario['perfil']) {
-        'secretaria' => ['1 = 1', []],
-        'medico' => ['c.medico_id = ?', [$usuario['id']]],
-        'paciente' => ['c.paciente_id = ?', [$usuario['id']]],
-    };
+$parametros = [];
+if ($_SESSION['perfil'] === 'medico') {
+    $sql .= ' WHERE c.medico_id = ?';
+    $parametros[] = $_SESSION['id'];
+} elseif ($_SESSION['perfil'] === 'paciente') {
+    $sql .= ' WHERE c.paciente_id = ?';
+    $parametros[] = $_SESSION['id'];
 }
 
-function buscar_consulta(PDO $pdo, array $usuario, int $id): array
-{
-    [$filtro, $parametros] = filtro_consultas($usuario);
-    $comando = $pdo->prepare(SELECT_CONSULTAS . " WHERE $filtro AND c.id = ?");
-    $parametros[] = $id;
-    $comando->execute($parametros);
-    $consulta = $comando->fetch();
-
-    if (!$consulta) {
-        falhar(404, 'Consulta não encontrada.', '/consultas/');
-    }
-    return $consulta;
-}
-
-function formatar_data_hora(string $dataHora): string
-{
-    return (new DateTimeImmutable($dataHora))->format('d/m/Y H:i');
-}
-```
-
-### `public/consultas/form.php`
-
-Mostre os nomes nos dois `<select>` e envie os IDs selecionados. `datetime-local` envia a data e o horário no mesmo campo.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
-
-$usuario = exigir_perfil('secretaria');
-$consulta = isset($_GET['id']) ? buscar_consulta($pdo, $usuario, id_recebido(INPUT_GET)) : null;
-$pacientes = $pdo->query('SELECT id, nome FROM pacientes ORDER BY nome')->fetchAll();
-$medicos = $pdo->query('SELECT id, nome FROM medicos ORDER BY nome')->fetchAll();
-$valorData = $consulta ? (new DateTimeImmutable($consulta['data_hora']))->format('Y-m-d\TH:i') : '';
-
-$titulo = $consulta ? 'Editar agendamento' : 'Agendar consulta';
-require __DIR__ . '/../../php/layout/cabecalho.php';
-?>
-
-<?php if (!$pacientes || !$medicos): ?>
-    <p>Cadastre pelo menos um <a href="/pacientes/form.php">paciente</a> e um <a href="/medicos/form.php">médico</a> para agendar.</p>
-<?php else: ?>
-    <form method="post" action="/consultas/salvar.php" class="max-w-lg space-y-4">
-        <?= campo_csrf() ?>
-        <?php if ($consulta): ?>
-            <input type="hidden" name="id" value="<?= e($consulta['id']) ?>">
-        <?php endif; ?>
-        <label>
-            Paciente
-            <select name="paciente_id" required>
-                <option value="">Selecione</option>
-                <?php foreach ($pacientes as $paciente): ?>
-                    <option value="<?= e($paciente['id']) ?>" <?= $paciente['id'] === ($consulta['paciente_id'] ?? null) ? 'selected' : '' ?>>
-                        <?= e($paciente['nome']) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label>
-            Médico
-            <select name="medico_id" required>
-                <option value="">Selecione</option>
-                <?php foreach ($medicos as $medico): ?>
-                    <option value="<?= e($medico['id']) ?>" <?= $medico['id'] === ($consulta['medico_id'] ?? null) ? 'selected' : '' ?>>
-                        <?= e($medico['nome']) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label>Data e hora <input type="datetime-local" name="data_hora" value="<?= e($valorData) ?>" required></label>
-        <div class="flex items-center gap-4">
-            <button>Salvar</button>
-            <a href="/consultas/">Cancelar</a>
-        </div>
-    </form>
-<?php endif; ?>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
-```
-
-### `public/consultas/salvar.php`
-
-Converta a data e a hora para o formato aceito pelo MySQL. O cadastro cria uma consulta com ID próprio e a edição usa o ID existente.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
-
-$usuario = exigir_perfil('secretaria');
-exigir_post();
-
-$id = isset($_POST['id']) ? id_recebido(INPUT_POST) : null;
-$pacienteId = id_recebido(INPUT_POST, 'paciente_id');
-$medicoId = id_recebido(INPUT_POST, 'medico_id');
-$valorData = texto_post('data_hora');
-$formulario = $id ? '/consultas/form.php?id=' . $id : '/consultas/form.php';
-
-if (!preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}\z/', $valorData)) {
-    falhar(422, 'Informe uma data e hora válidas.', $formulario);
-}
-$dataHora = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $valorData);
-if (!$dataHora || $dataHora->format('Y-m-d\TH:i') !== $valorData) {
-    falhar(422, 'Informe uma data e hora válidas.', $formulario);
-}
-
-try {
-    if ($id === null) {
-        $comando = $pdo->prepare("INSERT INTO consultas (paciente_id, medico_id, data_hora, anotacoes) VALUES (?, ?, ?, '')");
-        $comando->execute([$pacienteId, $medicoId, $dataHora->format('Y-m-d H:i:s')]);
-        $id = (int) $pdo->lastInsertId();
-    } else {
-        buscar_consulta($pdo, $usuario, $id);
-        $comando = $pdo->prepare('UPDATE consultas SET paciente_id = ?, medico_id = ?, data_hora = ? WHERE id = ?');
-        $comando->execute([$pacienteId, $medicoId, $dataHora->format('Y-m-d H:i:s'), $id]);
-    }
-} catch (PDOException $erro) {
-    if (($erro->errorInfo[1] ?? null) === 1452) {
-        falhar(422, 'Selecione um médico e um paciente cadastrados.', $formulario);
-    }
-    throw $erro;
-}
-
-redirecionar('/consultas/detalhes.php?id=' . $id);
-```
-
-### `public/consultas/index.php`
-
-**Substitua todo o conteúdo da página provisória do passo 3.** A lista agora carrega as consultas que o usuário da sessão tem permissão para ver.
-
-```php
-<?php
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
-
-$usuario = exigir_login();
-[$filtro, $parametros] = filtro_consultas($usuario);
-$comando = $pdo->prepare(SELECT_CONSULTAS . " WHERE $filtro ORDER BY c.data_hora, c.id");
+$comando = $pdo->prepare($sql . ' ORDER BY c.data_hora');
 $comando->execute($parametros);
 $consultas = $comando->fetchAll();
-
-$titulo = $usuario['perfil'] === 'secretaria' ? 'Consultas' : 'Minhas consultas';
-require __DIR__ . '/../../php/layout/cabecalho.php';
+$titulo = $_SESSION['perfil'] === 'secretaria' ? 'Consultas' : 'Minhas consultas';
+require __DIR__ . '/../layout/cabecalho.php';
 ?>
-
-<?php if ($usuario['perfil'] === 'secretaria'): ?>
-    <p><a href="/consultas/form.php">Agendar consulta</a></p>
+<?php if ($_SESSION['perfil'] === 'secretaria'): ?>
+    <p><a href="form.php" class="underline">Agendar consulta</a></p>
 <?php endif; ?>
-
-<?php if ($consultas): ?>
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table class="w-full">
-            <thead class="bg-slate-100">
-                <tr><th scope="col">Data e hora</th><th scope="col">Paciente</th><th scope="col">Médico</th></tr>
-            </thead>
-            <tbody>
-                <?php foreach ($consultas as $consulta): ?>
-                    <tr>
-                        <td class="whitespace-nowrap">
-                            <a href="/consultas/detalhes.php?id=<?= e($consulta['id']) ?>"><?= e(formatar_data_hora($consulta['data_hora'])) ?></a>
-                        </td>
-                        <td><?= e($consulta['paciente']) ?></td>
-                        <td><?= e($consulta['medico']) ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-<?php else: ?>
+<?php if (!$consultas): ?>
     <p>Nenhuma consulta agendada.</p>
 <?php endif; ?>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
+<ul>
+    <?php foreach ($consultas as $consulta): ?>
+        <li>
+            <a href="detalhes.php?id=<?= $consulta['id'] ?>" class="underline">
+                <?= date('d/m/Y H:i', strtotime($consulta['data_hora'])) ?>
+            </a>
+            · <?= htmlspecialchars($consulta['paciente']) ?> · <?= htmlspecialchars($consulta['medico']) ?>
+        </li>
+    <?php endforeach; ?>
+</ul>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
 ```
 
-### `public/consultas/detalhes.php`
-
-A secretária e o médico autorizado veem o formulário de anotações. O paciente lê o texto. O link **Exportar PDF** será testado depois de criar o arquivo do passo 7.
+### `php/consulta/form.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
+$consulta = null;
+if (isset($_GET['id'])) {
+    $comando = $pdo->prepare('SELECT * FROM consultas WHERE id = ?');
+    $comando->execute([$_GET['id']]);
+    $consulta = $comando->fetch();
+    if (!$consulta) {
+        http_response_code(404);
+        exit('Consulta não encontrada.');
+    }
+}
 
-$usuario = exigir_login();
-$id = id_recebido(INPUT_GET);
-$consulta = buscar_consulta($pdo, $usuario, $id);
-$anotacoes = $consulta['anotacoes'];
-$titulo = 'Consulta #' . $id;
-
-require __DIR__ . '/../../php/layout/cabecalho.php';
+$medicos = $pdo->query('SELECT id, nome FROM medicos ORDER BY nome')->fetchAll();
+$pacientes = $pdo->query('SELECT id, nome FROM pacientes ORDER BY nome')->fetchAll();
+$dataHora = $consulta ? date('Y-m-d\TH:i', strtotime($consulta['data_hora'])) : '';
+$titulo = $consulta ? 'Editar agendamento' : 'Agendar consulta';
+require __DIR__ . '/../layout/cabecalho.php';
 ?>
-
-<dl class="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3">
-    <div><dt class="font-medium">Paciente</dt><dd><?= e($consulta['paciente']) ?></dd></div>
-    <div><dt class="font-medium">Médico</dt><dd><?= e($consulta['medico']) ?></dd></div>
-    <div><dt class="font-medium">Data e hora</dt><dd><?= e(formatar_data_hora($consulta['data_hora'])) ?></dd></div>
-</dl>
-
-<?php if ($usuario['perfil'] === 'paciente'): ?>
-    <section class="space-y-2">
-        <h2 class="font-medium">Anotações</h2>
-        <p class="whitespace-pre-wrap wrap-break-word"><?= e($anotacoes !== '' ? $anotacoes : 'Nenhuma anotação registrada.') ?></p>
-    </section>
+<?php if (!$medicos || !$pacientes): ?>
+    <p>Cadastre um médico e um paciente antes de agendar.</p>
 <?php else: ?>
-    <form method="post" action="/consultas/anotacoes.php" class="max-w-lg space-y-3">
-        <?= campo_csrf() ?>
-        <input type="hidden" name="id" value="<?= e($id) ?>">
-        <label>
-            Anotações
-            <textarea name="anotacoes" rows="5" maxlength="5000"><?= e($anotacoes) ?></textarea>
-        </label>
-        <button>Salvar anotações</button>
+    <form method="post" action="salvar.php" class="space-y-2">
+        <?php if ($consulta): ?>
+            <input type="hidden" name="id" value="<?= $consulta['id'] ?>">
+        <?php endif; ?>
+        <p><label>Médico
+            <select name="medico_id" class="border" required>
+                <option value="">Selecione</option>
+                <?php foreach ($medicos as $medico): ?>
+                    <option value="<?= $medico['id'] ?>" <?= $medico['id'] == ($consulta['medico_id'] ?? null) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($medico['nome']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label></p>
+        <p><label>Paciente
+            <select name="paciente_id" class="border" required>
+                <option value="">Selecione</option>
+                <?php foreach ($pacientes as $paciente): ?>
+                    <option value="<?= $paciente['id'] ?>" <?= $paciente['id'] == ($consulta['paciente_id'] ?? null) ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($paciente['nome']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label></p>
+        <p><label>Data e hora <input type="datetime-local" name="data_hora" class="border" value="<?= $dataHora ?>" required></label></p>
+        <button class="border px-2">Salvar</button>
     </form>
 <?php endif; ?>
-
-<div class="flex flex-wrap items-center gap-4">
-    <a href="/consultas/">Voltar à lista</a>
-    <a href="/consultas/pdf.php?id=<?= e($id) ?>">Exportar PDF</a>
-    <?php if ($usuario['perfil'] === 'secretaria'): ?>
-        <a href="/consultas/form.php?id=<?= e($id) ?>">Editar agendamento</a>
-        <form method="post" action="/consultas/excluir.php">
-            <?= campo_csrf() ?>
-            <input type="hidden" name="id" value="<?= e($id) ?>">
-            <button class="bg-red-800">Excluir consulta</button>
-        </form>
-    <?php endif; ?>
-</div>
-
-<?php require __DIR__ . '/../../php/layout/rodape.php'; ?>
+<p><a href="/consulta/" class="underline">Voltar</a></p>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
 ```
 
-### `public/consultas/anotacoes.php`
-
-Grave apenas a coluna `anotacoes`. Para um médico, o `WHERE` também exige que a consulta pertença a ele.
+### `php/consulta/salvar.php`
 
 ```php
 <?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
-
-$usuario = exigir_login();
-if ($usuario['perfil'] === 'paciente') {
-    falhar(403, 'Seu perfil não pode editar anotações.', '/consultas/');
-}
-exigir_post();
-
-$id = id_recebido(INPUT_POST);
-buscar_consulta($pdo, $usuario, $id);
-$anotacoes = texto_post('anotacoes');
-
-if ($anotacoes !== '' && !texto_valido($anotacoes, 5000)) {
-    falhar(422, 'Escreva uma anotação de até 5.000 caracteres.', '/consultas/detalhes.php?id=' . $id);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
 }
 
-[$filtro, $parametros] = filtro_consultas($usuario);
-$comando = $pdo->prepare("UPDATE consultas c SET c.anotacoes = ? WHERE c.id = ? AND $filtro");
-$comando->execute([$anotacoes, $id, ...$parametros]);
+$dataHora = str_replace('T', ' ', $_POST['data_hora']);
+$dados = [$_POST['medico_id'], $_POST['paciente_id'], $dataHora];
 
-redirecionar('/consultas/detalhes.php?id=' . $id);
+if (isset($_POST['id'])) {
+    $comando = $pdo->prepare('UPDATE consultas SET medico_id = ?, paciente_id = ?, data_hora = ? WHERE id = ?');
+    $dados[] = $_POST['id'];
+} else {
+    $comando = $pdo->prepare('INSERT INTO consultas (medico_id, paciente_id, data_hora) VALUES (?, ?, ?)');
+}
+$comando->execute($dados);
+header('Location: /consulta/');
+exit;
 ```
 
-### `public/consultas/excluir.php`
+### `php/consulta/buscar.php`
 
-Apenas a secretária pode excluir uma consulta pelo formulário POST.
+A tela de detalhes e a exportação incluem este arquivo para buscar a mesma consulta e conferir o acesso.
 
 ```php
 <?php
+require __DIR__ . '/../verificar_login.php';
+require __DIR__ . '/../conexao.php';
 
-require __DIR__ . '/../../php/inicio.php';
+$comando = $pdo->prepare(
+    'SELECT c.*, p.nome AS paciente, m.nome AS medico FROM consultas c
+     JOIN pacientes p ON p.id = c.paciente_id
+     JOIN medicos m ON m.id = c.medico_id WHERE c.id = ?'
+);
+$comando->execute([$_GET['id'] ?? 0]);
+$consulta = $comando->fetch();
 
-exigir_perfil('secretaria');
-exigir_post();
+$id = $_SESSION['id'];
+$perfil = $_SESSION['perfil'];
+if (!$consulta
+    || ($perfil === 'medico' && $consulta['medico_id'] != $id)
+    || ($perfil === 'paciente' && $consulta['paciente_id'] != $id)) {
+    http_response_code(404);
+    exit('Consulta não encontrada.');
+}
+```
 
-$id = id_recebido(INPUT_POST);
+### `php/consulta/detalhes.php`
+
+```php
+<?php
+require __DIR__ . '/buscar.php';
+
+$titulo = 'Consulta #' . $consulta['id'];
+require __DIR__ . '/../layout/cabecalho.php';
+?>
+<p>Paciente: <?= htmlspecialchars($consulta['paciente']) ?></p>
+<p>Médico: <?= htmlspecialchars($consulta['medico']) ?></p>
+<p>Data e hora: <?= date('d/m/Y H:i', strtotime($consulta['data_hora'])) ?></p>
+<?php if ($_SESSION['perfil'] === 'paciente'): ?>
+    <h2 class="font-bold">Anotações</h2>
+    <p><?= nl2br(htmlspecialchars($consulta['anotacoes'] ?? 'Nenhuma anotação.')) ?></p>
+<?php else: ?>
+    <form method="post" action="anotar.php">
+        <input type="hidden" name="id" value="<?= $consulta['id'] ?>">
+        <p><label>Anotações<br>
+            <textarea name="anotacoes" rows="4" class="border w-full"><?= htmlspecialchars($consulta['anotacoes'] ?? '') ?></textarea>
+        </label></p>
+        <button class="border px-2">Salvar anotações</button>
+    </form>
+<?php endif; ?>
+<p><a href="pdf.php?id=<?= $consulta['id'] ?>" class="underline">Exportar PDF</a></p>
+<?php if ($_SESSION['perfil'] === 'secretaria'): ?>
+    <p><a href="form.php?id=<?= $consulta['id'] ?>" class="underline">Editar agendamento</a></p>
+    <form method="post" action="excluir.php">
+        <input type="hidden" name="id" value="<?= $consulta['id'] ?>">
+        <button class="border px-2">Excluir consulta</button>
+    </form>
+<?php endif; ?>
+<p><a href="/consulta/" class="underline">Voltar</a></p>
+<?php require __DIR__ . '/../layout/rodape.php'; ?>
+```
+
+### `php/consulta/anotar.php`
+
+A action altera apenas `anotacoes`. Quando é um médico que envia o formulário, o `WHERE` exige o ID desse médico na consulta.
+
+```php
+<?php
+require __DIR__ . '/../verificar_login.php';
+require __DIR__ . '/../conexao.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
+if ($_SESSION['perfil'] === 'paciente') {
+    http_response_code(403);
+    exit('O paciente pode apenas ler as anotações.');
+}
+
+$id = (int) $_POST['id'];
+$sql = 'UPDATE consultas SET anotacoes = ? WHERE id = ?';
+$dados = [$_POST['anotacoes'], $id];
+if ($_SESSION['perfil'] === 'medico') {
+    $sql .= ' AND medico_id = ?';
+    $dados[] = $_SESSION['id'];
+}
+$comando = $pdo->prepare($sql);
+$comando->execute($dados);
+header('Location: detalhes.php?id=' . $id);
+exit;
+```
+
+### `php/consulta/excluir.php`
+
+```php
+<?php
+require __DIR__ . '/../secretaria.php';
+require __DIR__ . '/../conexao.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit;
+}
+
 $comando = $pdo->prepare('DELETE FROM consultas WHERE id = ?');
-$comando->execute([$id]);
-
-if ($comando->rowCount() === 0) {
-    falhar(404, 'Consulta não encontrada.', '/consultas/');
-}
-redirecionar('/consultas/');
+$comando->execute([$_POST['id']]);
+header('Location: /consulta/');
+exit;
 ```
 
-Como secretária, abra **Consultas**, pressione `Ctrl+F5` e confira os quatro atendimentos da carga inicial. Se a mensagem da agenda provisória ainda aparecer, pare o servidor com `Ctrl+C`, execute novamente `php -S localhost:8012 -t public` e recarregue a agenda.
+## 7. Exportar a consulta em PDF
 
-Abra o atendimento de Ana com Clara em **20/05/2030 às 09:00**. Depois, entre como `medico.clara`, abra o mesmo atendimento e salve uma anotação fictícia. Confira o texto após salvar.
-
-## 7. Exportar consultas em PDF
-
-No CMD usado para criar os arquivos, instale o Dompdf. O Composer cria `composer.json`, `composer.lock` e a pasta `vendor/`, que contém `autoload.php`. [Composer — comando require](https://getcomposer.org/doc/03-cli.md#require-r) · [Dompdf](https://github.com/dompdf/dompdf)
+No CMD, na pasta do projeto, instale o Dompdf. O Composer cria a pasta `vendor/` e os arquivos que registram as dependências. [Dompdf](https://github.com/dompdf/dompdf)
 
 ```bat
-composer require "dompdf/dompdf:^3.1"
+composer require dompdf/dompdf
 ```
 
-### `public/consultas/pdf.php`
+### `php/consulta/pdf.php`
 
-O PHP busca a consulta com a mesma função usada nos detalhes. `ob_get_clean()` devolve o HTML montado e o Dompdf usa esse texto para gerar um PDF com o ID, os nomes, a data, a hora e as anotações.
+`ob_start()` guarda o HTML da consulta, e `ob_get_clean()` o entrega ao Dompdf.
 
 ```php
 <?php
-
-use Dompdf\Dompdf;
-
-require __DIR__ . '/../../php/inicio.php';
-require __DIR__ . '/../../php/consultas.php';
-
-$usuario = exigir_login();
-$id = id_recebido(INPUT_GET);
-$consulta = buscar_consulta($pdo, $usuario, $id);
-$anotacoes = $consulta['anotacoes'];
-
-$autoload = __DIR__ . '/../../vendor/autoload.php';
-if (!is_file($autoload)) {
-    falhar(500, 'Execute composer install na pasta do tutorial.', '/consultas/detalhes.php?id=' . $id);
-}
-require $autoload;
+require __DIR__ . '/buscar.php';
+require __DIR__ . '/../../vendor/autoload.php';
 
 ob_start();
 ?>
@@ -1510,50 +880,47 @@ ob_start();
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Consulta #<?= e($id) ?></title>
-    <style>
-        body { font-family: "DejaVu Sans", sans-serif; font-size: 11pt; }
-        h1 { font-size: 20pt; }
-        h2 { font-size: 13pt; }
-        p { overflow-wrap: break-word; }
-    </style>
+    <style>body { font-family: DejaVu Sans, sans-serif; }</style>
 </head>
 <body>
-    <h1>Consulta #<?= e($id) ?></h1>
-    <p><strong>Paciente</strong> <?= e($consulta['paciente']) ?></p>
-    <p><strong>Médico</strong> <?= e($consulta['medico']) ?></p>
-    <p><strong>Data e hora</strong> <?= e(formatar_data_hora($consulta['data_hora'])) ?></p>
+    <h1>Consulta #<?= $consulta['id'] ?></h1>
+    <p>Paciente: <?= htmlspecialchars($consulta['paciente']) ?></p>
+    <p>Médico: <?= htmlspecialchars($consulta['medico']) ?></p>
+    <p>Data e hora: <?= date('d/m/Y H:i', strtotime($consulta['data_hora'])) ?></p>
     <h2>Anotações</h2>
-    <p><?= nl2br(e($anotacoes !== '' ? $anotacoes : 'Nenhuma anotação registrada.')) ?></p>
+    <p><?= nl2br(htmlspecialchars($consulta['anotacoes'] ?? 'Nenhuma anotação.')) ?></p>
 </body>
 </html>
 <?php
-$html = ob_get_clean();
-
-$pdf = new Dompdf();
-$pdf->loadHtml($html, 'UTF-8');
+$pdf = new Dompdf\Dompdf();
+$pdf->loadHtml(ob_get_clean(), 'UTF-8');
 $pdf->setPaper('A4');
 $pdf->render();
-$pdf->stream('consulta-' . $id . '.pdf');
+$pdf->stream('consulta-' . $consulta['id'] . '.pdf');
 ```
 
-Abra o atendimento que você anotou no passo anterior, clique em **Exportar PDF** e confira se o texto aparece no arquivo.
+## 8. Testar no navegador
 
-## 8. Testar os três perfis
+Na raiz do projeto, inicie o PHP. Deixe o CMD do servidor aberto. [Abrir a clínica](http://localhost:8013/)
 
-As contas de demonstração usam a senha `clinica123`. Clique em **Sair** antes de trocar de perfil ou use perfis separados do navegador.
+```bat
+php -S localhost:8013 -t php
+```
 
-| Usuário | O que aparece com a carga inicial |
-| --- | --- |
-| `secretaria` | Quatro consultas e os menus **Pacientes** e **Médicos**. |
-| `medico.clara` | Três consultas, com Ana e Bruno. |
-| `medico.paulo` | Uma consulta, com Ana. |
-| `paciente.ana` | Três consultas, com Clara e Paulo. |
-| `paciente.bruno` | Uma consulta, com Clara. |
+1. Entre como **Secretária**, com usuário `secretaria` e senha `clinica123`.
+2. Cadastre dois médicos e dois pacientes fictícios. Escolha um usuário e uma senha para cada um. Cadastre um paciente sem foto e, depois, envie um JPG na edição.
+3. Agende duas consultas para o mesmo par médico–paciente, em horários diferentes. Abra as duas e confira os IDs no título. Agende uma terceira consulta para o outro médico e o outro paciente.
+4. Clique em **Sair** e entre como o médico das duas primeiras consultas. Abra uma delas, salve uma anotação fictícia e baixe o PDF. Confira os nomes, o horário e a anotação no arquivo.
+5. Entre como o paciente desse atendimento. Confira a anotação e baixe o PDF. Entre como o outro paciente e abra os mesmos endereços de detalhes e PDF. A resposta esperada é **Consulta não encontrada**.
+6. Volte à secretária, edite o horário de uma consulta e exclua os registros de teste. Para excluir um médico ou paciente, remova primeiro as consultas ligadas ao cadastro.
 
-1. **Secretária.** Escolha um paciente e um médico da carga inicial. Agende duas consultas para esse par em horários diferentes. Abra as duas, confira os IDs e edite um horário.
-2. **Médico.** Entre como `medico.clara`. Abra o atendimento de Ana em 20/05/2030, salve anotações e confira o PDF.
-3. **Paciente.** Entre como `paciente.ana` e confira a anotação e o PDF. Copie os endereços de detalhes e exportação desse atendimento. Entre como `paciente.bruno` e abra os mesmos endereços. O resultado esperado é **Consulta não encontrada** nos dois casos.
-4. **Exclusão.** Volte à conta de secretária e exclua as duas consultas que você criou.
+Pressione `Ctrl+C` no CMD do servidor para encerrar.
 
-Pressione `Ctrl+C` no CMD do servidor ao terminar.
+## Observações
+
+Use somente dados e imagens fictícios neste exercício local. Se usar Git no seu projeto, crie `.gitignore` na raiz para deixar fora as dependências instaladas e as fotos enviadas. Use dados de conexão próprios do seu ambiente ao rodar o projeto.
+
+```text
+/vendor/
+/php/paciente/fotos/
+```
