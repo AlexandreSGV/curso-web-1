@@ -27,6 +27,7 @@ Cada tipo de conta tem sua própria tabela. A tabela `consultas` liga médicos e
 CREATE DATABASE clinica_web1_basica;
 USE clinica_web1_basica;
 
+-- A senha de cada conta será guardada como hash.
 CREATE TABLE secretarios (
     id INT AUTO_INCREMENT PRIMARY KEY,
     login VARCHAR(50) NOT NULL UNIQUE,
@@ -51,6 +52,7 @@ CREATE TABLE pacientes (
     senha VARCHAR(255) NOT NULL
 );
 
+-- Cada atendimento tem seu próprio ID, mesmo quando o par se repete.
 CREATE TABLE consultas (
     id INT AUTO_INCREMENT PRIMARY KEY,
     medico_id INT NOT NULL,
@@ -101,6 +103,7 @@ $usuario = 'root';
 $senha = 'root';
 $porta = 3306;
 
+// Abre a conexão com o banco da clínica.
 $pdo = new PDO(
     "mysql:host=127.0.0.1;port=$porta;dbname=$dbname;charset=utf8mb4",
     $usuario,
@@ -130,6 +133,7 @@ $erro = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require './conexao.php';
 
+    // O perfil escolhe uma das tabelas da clínica.
     $tabelas = ['secretario' => 'secretarios', 'medico' => 'medicos', 'paciente' => 'pacientes'];
     $perfil = $_POST['perfil'];
     $tabela = $tabelas[$perfil] ?? null;
@@ -139,6 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $comando->execute([$_POST['login']]);
         $conta = $comando->fetch();
 
+        // Confere a senha e guarda o acesso na sessão.
         if ($conta && password_verify($_POST['senha'], $conta['senha'])) {
             session_regenerate_id(true);
             $_SESSION['id'] = $conta['id'];
@@ -173,19 +178,26 @@ require './layout/cabecalho.php';
 
 ### `php/verificar_login.php`
 
-Este arquivo verifica a sessão e abre o PDO para as páginas protegidas.
+Este arquivo verifica a sessão e abre o PDO para as páginas protegidas. A função `texto()` deixa o conteúdo digitado aparecer como texto no HTML.
 
 ```php
 <?php
 session_name('clinica_web1_agenda');
 session_start();
 
+// Quem ainda precisa entrar volta ao login.
 if (!isset($_SESSION['id'])) {
     header('Location: /');
     exit;
 }
 
 require $_SERVER['DOCUMENT_ROOT'] . '/conexao.php';
+
+// Exibe dados digitados como texto, inclusive dentro de campos do formulário.
+function texto(string $valor): string
+{
+    return strtr($valor, ['&' => '&amp;', '<' => '&lt;', '>' => '&gt;', '"' => '&quot;', "'" => '&#39;']);
+}
 ```
 
 ### `php/secretario.php`
@@ -196,6 +208,7 @@ Use este arquivo onde só o secretário pode entrar. Ele também protege as acti
 <?php
 require $_SERVER['DOCUMENT_ROOT'] . '/verificar_login.php';
 
+// Só o secretário pode gerenciar os cadastros.
 if ($_SESSION['perfil'] !== 'secretario') {
     http_response_code(403);
     exit('Acesso restrito ao secretário.');
@@ -214,6 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// Encerra a sessão e volta ao login.
 session_destroy();
 header('Location: /');
 exit;
@@ -221,7 +235,7 @@ exit;
 
 ### `php/layout/cabecalho.php`
 
-O layout usa Tailwind pelo CDN para dar espaço aos textos e marcar links, campos e botões. Ao exibir dados digitados, `htmlentities()` mantém aspas e outros sinais como texto.
+O layout usa Tailwind pelo CDN para dar espaço aos textos e marcar links, campos e botões.
 
 ```php
 <!doctype html>
@@ -229,12 +243,13 @@ O layout usa Tailwind pelo CDN para dar espaço aos textos e marcar links, campo
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= htmlentities($titulo) ?> · Clínica médica</title>
+    <title><?= $titulo ?> · Clínica médica</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 </head>
 <body class="mx-auto max-w-3xl p-4">
     <header class="mb-4 border-b">
         <p class="font-bold">Clínica médica</p>
+        <!-- O menu aparece depois do login. -->
         <?php if (isset($_SESSION['id'])): ?>
             <nav aria-label="Menu principal" class="flex flex-wrap gap-4">
                 <a href="/consulta/" class="underline">Consultas</a>
@@ -249,7 +264,7 @@ O layout usa Tailwind pelo CDN para dar espaço aos textos e marcar links, campo
         <?php endif; ?>
     </header>
     <main class="space-y-3">
-        <h1 class="text-xl font-bold"><?= htmlentities($titulo) ?></h1>
+        <h1 class="text-xl font-bold"><?= $titulo ?></h1>
 ```
 
 ### `php/layout/rodape.php`
@@ -270,6 +285,7 @@ O secretário preenche o cadastro e cria o login no mesmo formulário. Ao editar
 <?php
 require '../secretario.php';
 
+// Busca os dados usados na lista de médicos.
 $registros = $pdo->query('SELECT id, nome, crm FROM medicos ORDER BY nome')->fetchAll();
 $titulo = 'Médicos';
 require '../layout/cabecalho.php';
@@ -278,8 +294,8 @@ require '../layout/cabecalho.php';
 <ul>
     <?php foreach ($registros as $registro): ?>
         <li>
-            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= htmlentities($registro['nome']) ?></a>
-            · <?= htmlentities($registro['crm']) ?>
+            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= texto($registro['nome']) ?></a>
+            · <?= texto($registro['crm']) ?>
         </li>
     <?php endforeach; ?>
 </ul>
@@ -294,6 +310,7 @@ O campo oculto `id` é enviado só na edição. A action usa esse campo para dec
 <?php
 require '../secretario.php';
 
+// Com ID na URL, preenche o formulário para editar.
 $registro = null;
 if (isset($_GET['id'])) {
     $comando = $pdo->prepare('SELECT id, nome, crm, especialidade FROM medicos WHERE id = ?');
@@ -312,9 +329,9 @@ require '../layout/cabecalho.php';
     <?php if ($registro): ?>
         <input type="hidden" name="id" value="<?= $registro['id'] ?>">
     <?php endif; ?>
-    <p><label>Nome <input name="nome" class="border" value="<?= htmlentities($registro['nome'] ?? '') ?>" required></label></p>
-    <p><label>CRM <input name="crm" class="border" value="<?= htmlentities($registro['crm'] ?? '') ?>" required></label></p>
-    <p><label>Especialidade <input name="especialidade" class="border" value="<?= htmlentities($registro['especialidade'] ?? '') ?>" required></label></p>
+    <p><label>Nome <input name="nome" class="border" value="<?= texto($registro['nome'] ?? '') ?>" required></label></p>
+    <p><label>CRM <input name="crm" class="border" value="<?= texto($registro['crm'] ?? '') ?>" required></label></p>
+    <p><label>Especialidade <input name="especialidade" class="border" value="<?= texto($registro['especialidade'] ?? '') ?>" required></label></p>
     <?php if (!$registro): ?>
         <p><label>Usuário <input name="login" class="border" required></label></p>
         <p><label>Senha <input type="password" name="senha" class="border" required></label></p>
@@ -336,10 +353,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// A edição recebe o ID pelo formulário.
 if (isset($_POST['id'])) {
     $comando = $pdo->prepare('UPDATE medicos SET nome = ?, crm = ?, especialidade = ? WHERE id = ?');
     $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['id']]);
 } else {
+    // O cadastro grava o hash da senha.
     $senha = password_hash($_POST['senha'], PASSWORD_DEFAULT);
     $comando = $pdo->prepare('INSERT INTO medicos (nome, crm, especialidade, login, senha) VALUES (?, ?, ?, ?, ?)');
     $comando->execute([$_POST['nome'], $_POST['crm'], $_POST['especialidade'], $_POST['login'], $senha]);
@@ -355,6 +374,7 @@ exit;
 <?php
 require '../secretario.php';
 
+// Busca o médico pelo ID vindo na URL.
 $comando = $pdo->prepare('SELECT id, nome, crm, especialidade FROM medicos WHERE id = ?');
 $comando->execute([$_GET['id'] ?? 0]);
 $registro = $comando->fetch();
@@ -364,11 +384,11 @@ if (!$registro) {
     exit('Cadastro não encontrado.');
 }
 
-$titulo = $registro['nome'];
+$titulo = texto($registro['nome']);
 require '../layout/cabecalho.php';
 ?>
-<p>CRM: <?= htmlentities($registro['crm']) ?></p>
-<p>Especialidade: <?= htmlentities($registro['especialidade']) ?></p>
+<p>CRM: <?= texto($registro['crm']) ?></p>
+<p>Especialidade: <?= texto($registro['especialidade']) ?></p>
 <p><a href="form.php?id=<?= $registro['id'] ?>" class="underline">Editar médico</a></p>
 <form method="post" action="excluir.php">
     <input type="hidden" name="id" value="<?= $registro['id'] ?>">
@@ -393,6 +413,7 @@ try {
     $comando = $pdo->prepare('DELETE FROM medicos WHERE id = ?');
     $comando->execute([$_POST['id']]);
 } catch (PDOException $erro) {
+    // O banco impede excluir um médico com consultas.
     if (($erro->errorInfo[1] ?? null) === 1451) {
         http_response_code(409);
         exit('Exclua primeiro as consultas deste cadastro.');
@@ -414,6 +435,7 @@ O formulário do paciente é parecido com o do médico. A foto é opcional. `enc
 <?php
 require '../secretario.php';
 
+// Busca os dados usados na lista de pacientes.
 $registros = $pdo->query('SELECT id, nome, telefone FROM pacientes ORDER BY nome')->fetchAll();
 $titulo = 'Pacientes';
 require '../layout/cabecalho.php';
@@ -422,8 +444,8 @@ require '../layout/cabecalho.php';
 <ul>
     <?php foreach ($registros as $registro): ?>
         <li>
-            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= htmlentities($registro['nome']) ?></a>
-            · <?= htmlentities($registro['telefone']) ?>
+            <a href="detalhes.php?id=<?= $registro['id'] ?>" class="underline"><?= texto($registro['nome']) ?></a>
+            · <?= texto($registro['telefone']) ?>
         </li>
     <?php endforeach; ?>
 </ul>
@@ -438,6 +460,7 @@ O campo oculto `id` é enviado só na edição. A action usa esse campo para dec
 <?php
 require '../secretario.php';
 
+// Com ID na URL, preenche o formulário para editar.
 $registro = null;
 if (isset($_GET['id'])) {
     $comando = $pdo->prepare('SELECT id, nome, telefone FROM pacientes WHERE id = ?');
@@ -456,8 +479,8 @@ require '../layout/cabecalho.php';
     <?php if ($registro): ?>
         <input type="hidden" name="id" value="<?= $registro['id'] ?>">
     <?php endif; ?>
-    <p><label>Nome <input name="nome" class="border" value="<?= htmlentities($registro['nome'] ?? '') ?>" required></label></p>
-    <p><label>Telefone <input name="telefone" class="border" value="<?= htmlentities($registro['telefone'] ?? '') ?>" required></label></p>
+    <p><label>Nome <input name="nome" class="border" value="<?= texto($registro['nome'] ?? '') ?>" required></label></p>
+    <p><label>Telefone <input name="telefone" class="border" value="<?= texto($registro['telefone'] ?? '') ?>" required></label></p>
     <p><label>Foto (JPG) <input type="file" name="foto" accept="image/jpeg" class="border"></label></p>
     <?php if (!$registro): ?>
         <p><label>Usuário <input name="login" class="border" required></label></p>
@@ -483,6 +506,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $id = $_POST['id'] ?? null;
+// Na edição, busca o caminho da foto atual.
 $fotoAnterior = null;
 if ($id !== null) {
     $comando = $pdo->prepare('SELECT foto_caminho FROM pacientes WHERE id = ?');
@@ -496,6 +520,7 @@ if ($id !== null) {
 
 $novaFoto = null;
 $foto = $_FILES['foto'] ?? null;
+// Valida o JPG e guarda o arquivo enviado.
 if ($foto && $foto['error'] !== UPLOAD_ERR_NO_FILE) {
     $imagem = $foto['error'] === UPLOAD_ERR_OK ? @getimagesize($foto['tmp_name']) : false;
     if (($imagem[2] ?? null) !== IMAGETYPE_JPEG) {
@@ -510,6 +535,7 @@ if ($foto && $foto['error'] !== UPLOAD_ERR_NO_FILE) {
 }
 
 try {
+    // Mantém a foto atual quando o formulário chega sem outra.
     if ($id !== null) {
         $comando = $pdo->prepare('UPDATE pacientes SET nome = ?, telefone = ?, foto_caminho = ? WHERE id = ?');
         $comando->execute([$_POST['nome'], $_POST['telefone'], $novaFoto ?? $fotoAnterior, $id]);
@@ -525,6 +551,7 @@ try {
     throw $erro;
 }
 
+// Remove a foto antiga depois de gravar o novo caminho.
 if ($novaFoto !== null && $fotoAnterior !== null) {
     unlink('../' . $fotoAnterior);
 }
@@ -539,6 +566,7 @@ exit;
 <?php
 require '../secretario.php';
 
+// Busca o paciente pelo ID vindo na URL.
 $comando = $pdo->prepare('SELECT id, nome, telefone, foto_caminho FROM pacientes WHERE id = ?');
 $comando->execute([$_GET['id'] ?? 0]);
 $registro = $comando->fetch();
@@ -548,12 +576,12 @@ if (!$registro) {
     exit('Cadastro não encontrado.');
 }
 
-$titulo = $registro['nome'];
+$titulo = texto($registro['nome']);
 require '../layout/cabecalho.php';
 ?>
-<p>Telefone: <?= htmlentities($registro['telefone']) ?></p>
+<p>Telefone: <?= texto($registro['telefone']) ?></p>
 <?php if ($registro['foto_caminho']): ?>
-    <img src="/<?= htmlentities($registro['foto_caminho']) ?>" width="120" alt="Foto do paciente">
+    <img src="/<?= texto($registro['foto_caminho']) ?>" width="120" alt="Foto do paciente">
 <?php elseif (is_file('foto-padrao.jpg')): ?>
     <img src="/paciente/foto-padrao.jpg" width="120" alt="Foto padrão do paciente">
 <?php else: ?>
@@ -579,6 +607,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// Lê o caminho da foto antes de apagar o cadastro.
 $comando = $pdo->prepare('SELECT foto_caminho FROM pacientes WHERE id = ?');
 $comando->execute([$_POST['id']]);
 $caminho = $comando->fetchColumn();
@@ -594,6 +623,7 @@ try {
     throw $erro;
 }
 
+// Remove a foto depois que o banco exclui o paciente.
 if ($caminho) {
     unlink('../' . $caminho);
 }
@@ -614,11 +644,13 @@ O formulário envia os IDs de um médico e de um paciente já cadastrados. Na li
 <?php
 require '../verificar_login.php';
 
+// O JOIN traz os nomes do paciente e do médico.
 $sql = 'SELECT c.id, c.data_hora, p.nome AS paciente, m.nome AS medico
         FROM consultas c
         JOIN pacientes p ON p.id = c.paciente_id
         JOIN medicos m ON m.id = c.medico_id';
 
+// Cada perfil vê as consultas a que tem acesso.
 $parametros = [];
 if ($_SESSION['perfil'] === 'medico') {
     $sql .= ' WHERE c.medico_id = ?';
@@ -646,7 +678,7 @@ require '../layout/cabecalho.php';
             <a href="detalhes.php?id=<?= $consulta['id'] ?>" class="underline">
                 <?= date('d/m/Y H:i', strtotime($consulta['data_hora'])) ?>
             </a>
-            · <?= htmlentities($consulta['paciente']) ?> · <?= htmlentities($consulta['medico']) ?>
+            · <?= texto($consulta['paciente']) ?> · <?= texto($consulta['medico']) ?>
         </li>
     <?php endforeach; ?>
 </ul>
@@ -659,6 +691,7 @@ require '../layout/cabecalho.php';
 <?php
 require '../secretario.php';
 
+// Com ID na URL, carrega o agendamento para editar.
 $consulta = null;
 if (isset($_GET['id'])) {
     $comando = $pdo->prepare('SELECT * FROM consultas WHERE id = ?');
@@ -670,6 +703,7 @@ if (isset($_GET['id'])) {
     }
 }
 
+// Carrega as opções dos dois campos de seleção.
 $medicos = $pdo->query('SELECT id, nome FROM medicos ORDER BY nome')->fetchAll();
 $pacientes = $pdo->query('SELECT id, nome FROM pacientes ORDER BY nome')->fetchAll();
 $dataHora = $consulta ? date('Y-m-d\TH:i', strtotime($consulta['data_hora'])) : '';
@@ -688,7 +722,7 @@ require '../layout/cabecalho.php';
                 <option value="">Selecione</option>
                 <?php foreach ($medicos as $medico): ?>
                     <option value="<?= $medico['id'] ?>" <?= $medico['id'] == ($consulta['medico_id'] ?? null) ? 'selected' : '' ?>>
-                        <?= htmlentities($medico['nome']) ?>
+                        <?= texto($medico['nome']) ?>
                     </option>
                 <?php endforeach; ?>
             </select>
@@ -698,7 +732,7 @@ require '../layout/cabecalho.php';
                 <option value="">Selecione</option>
                 <?php foreach ($pacientes as $paciente): ?>
                     <option value="<?= $paciente['id'] ?>" <?= $paciente['id'] == ($consulta['paciente_id'] ?? null) ? 'selected' : '' ?>>
-                        <?= htmlentities($paciente['nome']) ?>
+                        <?= texto($paciente['nome']) ?>
                     </option>
                 <?php endforeach; ?>
             </select>
@@ -722,9 +756,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// Converte a data e a hora do formulário para o MySQL.
 $dataHora = str_replace('T', ' ', $_POST['data_hora']);
 $dados = [$_POST['medico_id'], $_POST['paciente_id'], $dataHora];
 
+// A edição usa o ID existente e o cadastro gera um novo.
 if (isset($_POST['id'])) {
     $comando = $pdo->prepare('UPDATE consultas SET medico_id = ?, paciente_id = ?, data_hora = ? WHERE id = ?');
     $dados[] = $_POST['id'];
@@ -752,6 +788,7 @@ $comando = $pdo->prepare(
 $comando->execute([$_GET['id'] ?? 0]);
 $consulta = $comando->fetch();
 
+// Médico e paciente só abrem consultas ligadas à sua conta.
 $id = $_SESSION['id'];
 $perfil = $_SESSION['perfil'];
 if (!$consulta
@@ -770,20 +807,21 @@ $dataHora = date('d/m/Y H:i', strtotime($consulta['data_hora']));
 <?php
 require './buscar.php';
 
+// A consulta já foi carregada com a permissão conferida.
 $titulo = 'Consulta #' . $consulta['id'];
 require '../layout/cabecalho.php';
 ?>
-<p>Paciente: <?= htmlentities($consulta['paciente']) ?></p>
-<p>Médico: <?= htmlentities($consulta['medico']) ?></p>
+<p>Paciente: <?= texto($consulta['paciente']) ?></p>
+<p>Médico: <?= texto($consulta['medico']) ?></p>
 <p>Data e hora: <?= $dataHora ?></p>
 <?php if ($perfil === 'paciente'): ?>
     <h2 class="font-bold">Anotações</h2>
-    <p class="whitespace-pre-wrap"><?= htmlentities($consulta['anotacoes'] ?? 'Nenhuma anotação.') ?></p>
+    <p class="whitespace-pre-wrap"><?= texto($consulta['anotacoes'] ?? 'Nenhuma anotação.') ?></p>
 <?php else: ?>
     <form method="post" action="anotar.php">
         <input type="hidden" name="id" value="<?= $consulta['id'] ?>">
         <p><label>Anotações<br>
-            <textarea name="anotacoes" rows="4" class="border w-full"><?= htmlentities($consulta['anotacoes'] ?? '') ?></textarea>
+            <textarea name="anotacoes" rows="4" class="border w-full"><?= texto($consulta['anotacoes'] ?? '') ?></textarea>
         </label></p>
         <button class="border px-2">Salvar anotações</button>
     </form>
@@ -812,6 +850,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     exit;
 }
+// O paciente pode ler as anotações.
 if ($_SESSION['perfil'] === 'paciente') {
     http_response_code(403);
     exit('O paciente pode apenas ler as anotações.');
@@ -820,6 +859,7 @@ if ($_SESSION['perfil'] === 'paciente') {
 $id = (int) $_POST['id'];
 $sql = 'UPDATE consultas SET anotacoes = ? WHERE id = ?';
 $dados = [$_POST['anotacoes'], $id];
+// O médico só altera anotações dos seus atendimentos.
 if ($_SESSION['perfil'] === 'medico') {
     $sql .= ' AND medico_id = ?';
     $dados[] = $_SESSION['id'];
@@ -841,6 +881,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// Apaga o atendimento indicado pelo formulário.
 $comando = $pdo->prepare('DELETE FROM consultas WHERE id = ?');
 $comando->execute([$_POST['id']]);
 header('Location: /consulta/');
@@ -857,15 +898,20 @@ composer require dompdf/dompdf
 
 ### `php/consulta/pdf.php`
 
-`ob_start()` guarda o HTML da consulta, e `ob_get_clean()` o entrega ao Dompdf.
+O bloco `<<<HTML` cria uma string com o conteúdo da consulta. O Dompdf recebe essa string em `loadHtml()` e envia o PDF ao navegador. [Dompdf — exemplo básico](https://github.com/dompdf/dompdf#quick-start)
 
 ```php
 <?php
 require './buscar.php';
 require '../../vendor/autoload.php';
 
-ob_start();
-?>
+$id = $consulta['id'];
+$paciente = texto($consulta['paciente']);
+$medico = texto($consulta['medico']);
+$anotacoes = texto($consulta['anotacoes'] ?? 'Nenhuma anotação.');
+
+// Monta o HTML que será convertido em PDF.
+$html = <<<HTML
 <!doctype html>
 <html lang="pt-BR">
 <head>
@@ -873,20 +919,22 @@ ob_start();
     <style>body { font-family: DejaVu Sans, sans-serif; }</style>
 </head>
 <body>
-    <h1>Consulta #<?= $consulta['id'] ?></h1>
-    <p>Paciente: <?= htmlentities($consulta['paciente']) ?></p>
-    <p>Médico: <?= htmlentities($consulta['medico']) ?></p>
-    <p>Data e hora: <?= $dataHora ?></p>
+    <h1>Consulta #$id</h1>
+    <p>Paciente: $paciente</p>
+    <p>Médico: $medico</p>
+    <p>Data e hora: $dataHora</p>
     <h2>Anotações</h2>
-    <p style="white-space: pre-wrap"><?= htmlentities($consulta['anotacoes'] ?? 'Nenhuma anotação.') ?></p>
+    <p style="white-space: pre-wrap">$anotacoes</p>
 </body>
 </html>
-<?php
+HTML;
+
+// Gera e envia o PDF para download.
 $pdf = new Dompdf\Dompdf();
-$pdf->loadHtml(ob_get_clean(), 'UTF-8');
+$pdf->loadHtml($html, 'UTF-8');
 $pdf->setPaper('A4');
 $pdf->render();
-$pdf->stream('consulta-' . $consulta['id'] . '.pdf');
+$pdf->stream('consulta-' . $id . '.pdf');
 ```
 
 ## 8. Testar no navegador
