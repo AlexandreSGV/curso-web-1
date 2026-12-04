@@ -292,7 +292,7 @@ $registros = $pdo->query('SELECT id, nome, crm FROM medicos ORDER BY nome')->fet
 $titulo = 'Médicos';
 require '../layout/cabecalho.php';
 ?>
-<p><a href="./medico/form.php" class="underline">Cadastrar médico</a></p>
+<p><a href="form.php" class="underline">Cadastrar médico</a></p>
 <ul>
     <?php foreach ($registros as $registro): ?>
         <li>
